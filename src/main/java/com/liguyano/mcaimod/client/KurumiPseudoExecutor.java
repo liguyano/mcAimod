@@ -411,7 +411,7 @@ public final class KurumiPseudoExecutor {
             if (KurumiVillagerTradeBridge.busy() || KurumiLongTaskBridge.busy() || KurumiAutoCraftBridge.busy()
                     || KurumiTakeAllBridge.busy()
                     || KurumiChestBridge.busy() || KurumiPickupBridge.busy()) {
-                if (System.currentTimeMillis() - externalStarted > (KurumiLongTaskBridge.busy() ? 300000L : 90000L)) {
+                if (System.currentTimeMillis() - externalStarted > (KurumiLongTaskBridge.busy() || KurumiVillagerTradeBridge.busy() ? 300000L : 90000L)) {
                     KurumiWebMonitor.log("异步操作等待超时，停止脚本");
                     cancel();
                 }
