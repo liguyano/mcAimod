@@ -887,9 +887,11 @@ public final class KurumiPseudoExecutor {
                     } else if ("villager_trade".equals(name)) {
                         requireArgumentCount(name, args, 0);
                         outcome = KurumiVillagerTradeBridge.start();
-                        if (outcome.success() && KurumiVillagerTradeBridge.busy())
+                        if (outcome.success() && KurumiVillagerTradeBridge.busy()) {
                             awaitingVillagerTrade = true;
-                        else if (outcome.success()) {
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        } else if (outcome.success()) {
                             lastResultSuccess = KurumiVillagerTradeBridge.lastSucceeded();
                             observe("村民交易列表（只读）", KurumiVillagerTradeBridge.lastReport());
                         }
