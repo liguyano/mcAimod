@@ -56,6 +56,7 @@ public final class KurumiChestSearch {
         busy=false; current=null; pending=List.of(); phase=null;
         lastSucceeded=false;
         takingNearby=false;
+        taking=false;
         taken=0;
     }
     private static Minecraft mc() { return Minecraft.getInstance(); }
@@ -367,6 +368,7 @@ public final class KurumiChestSearch {
         BaritoneBridge.stop();
         closeMenu();
         busy=false;lastSucceeded=ok;phase=null;current=null;pending=List.of();
+        takingNearby=false;
         KurumiWebMonitor.log("箱子任务："+lastResult);
     }
     private static void closeMenu() {
@@ -388,7 +390,7 @@ public final class KurumiChestSearch {
         if(!mc.level.hasChunkAt(p)) return new BaritoneBridge.Result(false,"记忆中的箱子区块尚未加载，无法安全核实");
         if(!(mc.level.getBlockState(p).getBlock() instanceof ChestBlock))
             return new BaritoneBridge.Result(false,"记忆坐标不是箱子，拒绝从其他箱子取物");
-        item=itemId;amount=count;taking=true;busy=true;current=p;started=System.currentTimeMillis();
+        item=itemId;amount=count;taking=true;takingNearby=false;taken=0;busy=true;current=p;started=System.currentTimeMillis();
         lastSucceeded=false;lastResult="{\"status\":\"pending\",\"operation\":\"take_from_memory\"}";
         next();
         return new BaritoneBridge.Result(true,"已定位记忆中的箱子 "+name+"，准备取出 "+itemId+" x"+count);
