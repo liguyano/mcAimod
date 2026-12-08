@@ -302,7 +302,6 @@ public final class KurumiVillagerTradeBridge {
             if (!result.isEmpty() && itemMatches(result, requestedItem)) {
                 expectedOutputCount = result.getCount();
                 usesBeforeTrade = menu.getOffers().get(selectedOfferIndex).getUses();
-                inventoryCountBefore = countInventory(mc, result);
                 mc.gameMode.handleContainerInput(menu.containerId, 2, 0, ContainerInput.QUICK_MOVE, mc.player);
                 phase = Phase.WAITING_FOR_TRADE;
                 phaseStarted = System.currentTimeMillis();
