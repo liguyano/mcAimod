@@ -66,8 +66,8 @@ public final class KurumiPickupBridge {
     private static BaritoneBridge.Result startPickup(String itemId, int quantity) {
         if (itemId != null && !itemId.matches("[a-z0-9_.-]+:[a-z0-9_./-]{1,128}"))
             return new BaritoneBridge.Result(false, "物品ID不合法");
-        if (quantity < 0 || quantity > 64)
-            return new BaritoneBridge.Result(false, "拾取数量必须为1至64，或使用批量拾取");
+        if (quantity < 0 || quantity > 64 || (quantity > 0 && itemId == null))
+            return new BaritoneBridge.Result(false, "指定数量拾取必须提供物品ID，数量为1至64");
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null)
             return new BaritoneBridge.Result(false, "尚未进入游戏");
