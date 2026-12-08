@@ -79,42 +79,89 @@ public final class KurumiVillagerTradeBridge {
         return new BaritoneBridge.Result(true, json);
     }
 
-    /** Navigate to exactly the villager selected by UUID; never silently choose the nearest one. */
-    public static BaritoneBridge.Result start(String villagerUuid) {
+    /**
+     * Inspect the nearest villager matching an optional profession filter.
+     * Empty/null profession intentionally means the nearest villager of any profession.
+     */
+    public static BaritoneBridge.Result start(String professionFilter) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.gameMode == null)
             return new BaritoneBridge.Result(false, "尚未进入游戏");
         if (busy()) return new BaritoneBridge.Result(false, "正在查看另一位村民的交易");
-        if (villagerUuid == null || villagerUuid.isBlank())
-            return new BaritoneBridge.Result(false, "必须提供村民 UUID；请先调用 scan_villagers()");
-        final UUID selectedId;
-        try {
-            selectedId = UUID.fromString(villagerUuid);
-        } catch (IllegalArgumentException ex) {
-            return new BaritoneBridge.Result(false, "村民 UUID 格式无效，请重新扫描");
+
+        String requestedProfession = normalizeProfession(professionFilter);
+        Villager selected = null;
+        double bestDistance = 32.0 * 32.0;
+        for (Villager villager : mc.level.getEntitiesOfClass(Villager.class,
+                mc.player.getBoundingBox().inflate(32.0), entity -> entity.isAlive())) {
+            String professionId = BuiltInRegistries.VILLAGER_PROFESSION
+                    .getKey(villager.getVillagerData().getProfession()).getPath().toLowerCase(java.util.Locale.ROOT);
+            if (!requestedProfession.isEmpty()
+                    && !professionMatches(requestedProfession, professionId)) continue;
+            double distance = mc.player.distanceToSqr(villager);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                selected = villager;
+            }
         }
-        var entity = mc.level.getEntity(selectedId);
-        if (!(entity instanceof Villager selected) || !selected.isAlive())
-            return new BaritoneBridge.Result(false, "指定 UUID 的村民当前不在已加载范围内，请重新扫描");
+        if (selected == null) {
+            String reason = requestedProfession.isEmpty()
+                    ? "32格范围内没有已加载的村民"
+                    : "32格范围内没有职业为 " + professionFilter + " 的已加载村民";
+            return new BaritoneBridge.Result(false, reason);
+        }
         if (mc.player.containerMenu != mc.player.inventoryMenu) {
             if (mc.player.containerMenu instanceof MerchantMenu) mc.player.closeContainer();
-            else return new BaritoneBridge.Result(false, "请先关闭当前容器，再查看指定村民交易");
+            else return new BaritoneBridge.Result(false, "请先关闭当前容器，再查看村民交易");
         }
-        targetId = selectedId;
+
+        targetId = selected.getUUID();
         var move = BaritoneBridge.gotoCoordinates(
                 selected.getBlockX(), selected.getBlockY(), selected.getBlockZ());
         if (!move.success()) {
             targetId = null;
-            return new BaritoneBridge.Result(false, "无法前往指定村民：" + move.message());
+            return new BaritoneBridge.Result(false, "无法前往目标村民：" + move.message());
         }
         phase = Phase.NAVIGATING;
         phaseStarted = System.currentTimeMillis();
         lastSucceeded = false;
-        lastReport = "{\"success\":false,\"message\":\"正在前往指定村民\"}";
-        KurumiWebMonitor.log("村民交易：按 UUID 前往 "
-                + (selected.hasCustomName() ? selected.getCustomName().getString() : "村民")
-                + "（" + selected.getVillagerData().getProfession() + "），UUID=" + selectedId);
-        return new BaritoneBridge.Result(true, "已锁定指定村民并开始前往，UUID=" + selectedId);
+        lastReport = "{\\"success\\":false,\\"message\\":\\"正在前往目标村民\\"}";
+        String professionId = BuiltInRegistries.VILLAGER_PROFESSION
+                .getKey(selected.getVillagerData().getProfession()).toString();
+        String targetName = selected.hasCustomName() ? selected.getCustomName().getString() : "村民";
+        KurumiWebMonitor.log("村民交易：目标=" + targetName + "，职业=" + professionId
+                + "，坐标=" + selected.blockPosition() + "，距离="
+                + String.format(java.util.Locale.ROOT, "%.1f", Math.sqrt(bestDistance)) + "格");
+        return new BaritoneBridge.Result(true, "已选择最近的目标村民：" + professionId
+                + "，坐标=" + selected.blockPosition() + "，正在前往并查看交易");
+    }
+
+    private static String normalizeProfession(String input) {
+        if (input == null || input.isBlank()) return "";
+        String value = input.strip().toLowerCase(java.util.Locale.ROOT);
+        if (value.startsWith("minecraft:")) value = value.substring("minecraft:".length());
+        return switch (value) {
+            case "图书管理员", "图书管理员村民", "bibliotekar" -> "librarian";
+            case "盔甲匠", "盔甲商", "护甲匠" -> "armorer";
+            case "屠夫" -> "butcher";
+            case "制图师", "地图师" -> "cartographer";
+            case "牧师", "神父" -> "cleric";
+            case "农民", "农夫" -> "farmer";
+            case "渔夫" -> "fisherman";
+            case "制箭师", "箭匠" -> "fletcher";
+            case "皮匠", "皮革匠" -> "leatherworker";
+            case "石匠" -> "mason";
+            case "牧羊人", "牧羊师" -> "shepherd";
+            case "工具匠", "工具铁匠" -> "toolsmith";
+            case "武器匠", "武器铁匠" -> "weaponsmith";
+            case "傻子村民", "傻瓜村民" -> "nitwit";
+            case "无职业", "失业村民" -> "none";
+            default -> value;
+        };
+    }
+
+    private static boolean professionMatches(String requested, String actual) {
+        return requested.equals(actual);
     }
 
     private static void tick(ClientTickEvent.Post event) {
