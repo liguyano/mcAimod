@@ -24,7 +24,7 @@ import java.util.List;
 
 /** Stateful chest search and remembered-block retrieval. All contents come from opened server menus. */
 public final class KurumiChestSearch {
-    private enum Phase { NAVIGATE, OPEN, WAIT_MENU }
+    private enum Phase { NAVIGATE, OPEN, WAIT_MENU, WAIT_TRANSFER }
     private static final long LIMIT = 285_000L;
     private static final int MAX_CHESTS = 24;
     private static List<BlockPos> pending = List.of();
@@ -36,6 +36,10 @@ public final class KurumiChestSearch {
     private static String item;
     private static int amount;
     private static boolean taking;
+    private static boolean takingNearby;
+    private static int taken;
+    private static int transferExpected;
+    private static int inventoryBefore;
     private static boolean busy;
     private static String lastResult = "{\"status\":\"not_checked\"}";
     private static boolean lastSucceeded;
@@ -51,6 +55,8 @@ public final class KurumiChestSearch {
         }
         busy=false; current=null; pending=List.of(); phase=null;
         lastSucceeded=false;
+        takingNearby=false;
+        taken=0;
     }
     private static Minecraft mc() { return Minecraft.getInstance(); }
     private static boolean validId(String value) {
@@ -213,7 +219,7 @@ public final class KurumiChestSearch {
         found.sort(Comparator.comparingDouble(p->p.distSqr(center)));
         if (found.size()>MAX_CHESTS) found=new ArrayList<>(found.subList(0,MAX_CHESTS));
         if (found.isEmpty()) return new BaritoneBridge.Result(false,"附近已加载区域没有普通箱子");
-        pending=found;index=0;checked=0;total=0;item=itemId;amount=0;taking=false;busy=true;
+        pending=found;index=0;checked=0;total=0;item=itemId;amount=0;taking=false;takingNearby=false;taken=0;busy=true;
         started=System.currentTimeMillis();lastSucceeded=false;
         resultRoot=new JsonObject();results=new JsonArray();
         resultRoot.addProperty("item_id",itemId);
@@ -229,8 +235,83 @@ public final class KurumiChestSearch {
     private static JsonObject resultRoot;
     private static JsonArray results;
     private static int checked,total;
+    /** Search loaded ordinary chests around an explicit anchor and withdraw only the requested quantity. */
+    public static BaritoneBridge.Result takeNearby(int x, int y, int z, String itemId, int quantity) {
+        Minecraft mc=mc();
+        if (!validId(itemId) || quantity<1 || quantity>64)
+            return new BaritoneBridge.Result(false,"物品ID无效或数量必须为1到64");
+        if (busy) return new BaritoneBridge.Result(false,"已有箱子搜索/取物任务");
+        if (mc.player==null || mc.level==null || mc.gameMode==null
+                || mc.player.containerMenu!=mc.player.inventoryMenu)
+            return new BaritoneBridge.Result(false,"请进入世界并先关闭其他容器");
+        if (y < -64 || y > 320 || Math.abs((long)x)>30_000_000L || Math.abs((long)z)>30_000_000L)
+            return new BaritoneBridge.Result(false,"搜索中心坐标无效");
+        BlockPos center=new BlockPos(x,y,z);
+        List<BlockPos> found=new ArrayList<>();
+        for (BlockPos pos : BlockPos.betweenClosed(center.offset(-24,-6,-24),center.offset(24,6,24))) {
+            if (mc.level.hasChunkAt(pos) && mc.level.getBlockState(pos).getBlock() instanceof ChestBlock)
+                found.add(pos.immutable());
+        }
+        found.sort(Comparator.comparingDouble(pos -> pos.distSqr(center)));
+        if (found.size()>MAX_CHESTS) found=new ArrayList<>(found.subList(0,MAX_CHESTS));
+        if (found.isEmpty()) {
+            JsonObject out=new JsonObject();
+            out.addProperty("status","no_chests_found");
+            out.addProperty("item_id",itemId);
+            out.addProperty("requested",quantity);
+            out.addProperty("acquired",0);
+            out.addProperty("missing",quantity);
+            lastResult=out.toString();
+            lastSucceeded=false;
+            return new BaritoneBridge.Result(true,lastResult);
+        }
+        pending=found;index=0;checked=0;total=0;item=itemId;amount=quantity;
+        taking=true;takingNearby=true;taken=0;transferExpected=0;busy=true;
+        started=System.currentTimeMillis();lastSucceeded=false;
+        resultRoot=new JsonObject();results=new JsonArray();
+        resultRoot.addProperty("status","pending");
+        resultRoot.addProperty("operation","take_from_nearby_chests");
+        resultRoot.addProperty("item_id",itemId);
+        resultRoot.addProperty("requested",quantity);
+        resultRoot.addProperty("acquired",0);
+        resultRoot.addProperty("chests_discovered",found.size());
+        resultRoot.addProperty("chests_checked",0);
+        resultRoot.add("chests",results);
+        lastResult=resultRoot.toString();
+        next();
+        return new BaritoneBridge.Result(true,"已开始在坐标 "+x+","+y+","+z+" 附近检查 "+found.size()+" 个箱子");
+    }
+
+    private static int inventoryCount(String itemId) {
+        Minecraft mc=mc();
+        if (mc.player==null) return 0;
+        int count=0;
+        for (int i=0;i<mc.player.getInventory().getContainerSize();i++) {
+            var stack=mc.player.getInventory().getItem(i);
+            if (!stack.isEmpty() && itemId.equals(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString()))
+                count+=stack.getCount();
+        }
+        return count;
+    }
+
+    private static void updateCollectionResult(String status) {
+        if (resultRoot==null) resultRoot=new JsonObject();
+        resultRoot.addProperty("status",status);
+        resultRoot.addProperty("requested",amount);
+        resultRoot.addProperty("acquired",taken);
+        resultRoot.addProperty("missing",Math.max(0,amount-taken));
+        resultRoot.addProperty("chests_checked",checked);
+        resultRoot.addProperty("total_count",total);
+        lastResult=resultRoot.toString();
+    }
+
+
     private static void next() {
         if (!busy) return;
+        if (takingNearby && (taken>=amount || index>=pending.size())) {
+            updateCollectionResult(taken>=amount ? "completed" : "insufficient_items");
+            finish(taken>=amount);return;
+        }
         if (!taking && index>=pending.size()) {
             resultRoot.addProperty("status","completed");
             resultRoot.addProperty("chests_checked",checked);
@@ -238,7 +319,7 @@ public final class KurumiChestSearch {
             lastResult=resultRoot.toString();
             finish(true);return;
         }
-        current=taking?current:pending.get(index);
+        current=(taking && !takingNearby)?current:pending.get(index);
         if (!mc().level.hasChunkAt(current) || !(mc().level.getBlockState(current).getBlock() instanceof ChestBlock)) {
             failChest("箱子已消失或区块未加载");return;
         }
@@ -255,6 +336,12 @@ public final class KurumiChestSearch {
     }
     private static void failChest(String reason) {
         KurumiWebMonitor.log("箱子搜索："+current+"，"+reason);
+        if (takingNearby) {
+            JsonObject skipped=new JsonObject();
+            skipped.addProperty("x",current.getX());skipped.addProperty("y",current.getY());skipped.addProperty("z",current.getZ());
+            skipped.addProperty("status","skipped");skipped.addProperty("error",reason);
+            results.add(skipped);index++;next();return;
+        }
         if (taking) {lastResult="{\"status\":\"error\",\"message\":\""+reason+"\"}";finish(false);return;}
         addResult(-1,reason);
         index++;
@@ -340,9 +427,33 @@ public final class KurumiChestSearch {
                     if(!stack.isEmpty() && item.equals(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString()))
                         inChest+=stack.getCount();
                 }
+                if(takingNearby){
+                    checked++;
+                    total+=inChest;
+                    if(inChest<=0){
+                        mc.player.closeContainer();index++;next();return;
+                    }
+                    int needed=amount-taken;
+                    transferExpected=Math.min(inChest,needed);
+                    inventoryBefore=inventoryCount(item);
+                    BaritoneBridge.Result transfer=KurumiChestBridge.takeItem(item,transferExpected);
+                    if(!transfer.success()){
+                        JsonObject skipped=new JsonObject();
+                        skipped.addProperty("x",current.getX());skipped.addProperty("y",current.getY());skipped.addProperty("z",current.getZ());
+                        skipped.addProperty("status","transfer_rejected");skipped.addProperty("message",transfer.message());
+                        results.add(skipped);
+                        mc.player.closeContainer();index++;next();return;
+                    }
+                    JsonObject chestResult=new JsonObject();
+                    chestResult.addProperty("x",current.getX());chestResult.addProperty("y",current.getY());chestResult.addProperty("z",current.getZ());
+                    chestResult.addProperty("status","transfer_pending");chestResult.addProperty("available",inChest);
+                    chestResult.addProperty("requested",transferExpected);
+                    results.add(chestResult);
+                    phase=Phase.WAIT_TRANSFER;phaseStarted=System.currentTimeMillis();
+                    return;
+                }
                 if(taking){
                     if(inChest<amount){lastResult="{\"status\":\"error\",\"message\":\"记忆箱子中物品不足\"}";finish(false);return;}
-                    // Existing transfer only operates on the currently open menu; no nearest-chest redirect.
                     var result=KurumiChestBridge.takeItem(item,amount);
                     JsonObject output=new JsonObject();output.addProperty("status",result.success()?"take_requested":"error");
                     output.addProperty("item_id",item);output.addProperty("quantity",amount);
@@ -352,6 +463,25 @@ public final class KurumiChestSearch {
                 addResult(inChest,null);
                 mc.player.closeContainer();
                 index++;next();
+            }
+            case WAIT_TRANSFER -> {
+                int delta=Math.max(0,inventoryCount(item)-inventoryBefore);
+                if(delta>=transferExpected){
+                    taken+=transferExpected;
+                    if(results.size()>0) results.get(results.size()-1).getAsJsonObject().addProperty("status","taken");
+                    resultRoot.addProperty("acquired",taken);
+                    lastResult=resultRoot.toString();
+                    index++;next();return;
+                }
+                if(System.currentTimeMillis()-phaseStarted>6000){
+                    taken+=Math.min(delta,transferExpected);
+                    if(results.size()>0) {
+                        results.get(results.size()-1).getAsJsonObject().addProperty("status",delta>0?"partially_taken":"transfer_unconfirmed");
+                        results.get(results.size()-1).getAsJsonObject().addProperty("actual_delta",delta);
+                    }
+                    if(mc.player.containerMenu instanceof ChestMenu) mc.player.closeContainer();
+                    index++;next();
+                }
             }
         }
     }
