@@ -303,7 +303,11 @@ public final class KurumiAutoCraftBridge {
         Job current = job;
         if (current == null) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.gameMode == null) { lastSucceeded = false; job = null; return; }
+        if (mc.player == null || mc.level == null || mc.gameMode == null) {
+            lastSucceeded = false;
+            lastResult = result("cancelled", current.itemId(), current.requested(), "玩家或世界已不可用");
+            job = null; targetTable = null; return;
+        }
         if (System.currentTimeMillis() - current.started() > 45000) {
             job = null;
             targetTable = null;
@@ -352,7 +356,9 @@ public final class KurumiAutoCraftBridge {
             lastSucceeded = true;
             job = null;
             mc.player.closeContainer();
-            report("合成完成，已获得 " + done + " 个 " + current.itemId());
+            targetTable = null;
+            lastResult = result("completed", current.itemId(), current.requested(),
+                    "已验证背包增加 " + done + " 个目标物品");
             return;
         }
         if (current.stage() == 0) {
@@ -553,9 +559,15 @@ public final class KurumiAutoCraftBridge {
             Object values = invokeNoArg(ingredient, "items");
             if (values == null) values = invokeNoArg(ingredient, "getItems");
             appendIngredientOptions(values, options, seen, 0);
-            if (!options.isEmpty()) entry.add("options", options);
-            else entry.addProperty("description", ingredient == null ? "empty ingredient" : ingredient.toString());
-            ingredients.add(entry);
+            if (!options.isEmpty()) {
+                entry.add("options", options);
+                ingredients.add(entry);
+            } else {
+                Object empty = invokeNoArg(ingredient, "isEmpty");
+                if (!Boolean.TRUE.equals(empty))
+                    entry.addProperty("description", ingredient == null ? "unknown ingredient" : ingredient.toString());
+                if (entry.has("description")) ingredients.add(entry);
+            }
             if (ingredients.size() >= 16) break;
         }
         return ingredients;
