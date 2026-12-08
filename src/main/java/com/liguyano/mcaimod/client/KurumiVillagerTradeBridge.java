@@ -416,7 +416,7 @@ public final class KurumiVillagerTradeBridge {
     private static int countInventory(Minecraft mc, ItemStack target) {
         if (target.isEmpty() || mc.player == null) return 0;
         int count = 0;
-        for (ItemStack stack : mc.player.getInventory().items) {
+        for (ItemStack stack : mc.player.getInventory().getNonEquipmentItems()) {
             if (!stack.isEmpty() && ItemStack.isSameItemSameComponents(stack, target))
                 count += stack.getCount();
         }
@@ -426,7 +426,7 @@ public final class KurumiVillagerTradeBridge {
     private static int countInventoryByQuery(Minecraft mc, String query) {
         if (mc.player == null) return 0;
         int count = 0;
-        for (ItemStack stack : mc.player.getInventory().items)
+        for (ItemStack stack : mc.player.getInventory().getNonEquipmentItems())
             if (!stack.isEmpty() && itemMatches(stack, query)) count += stack.getCount();
         return count;
     }
@@ -434,7 +434,7 @@ public final class KurumiVillagerTradeBridge {
     private static boolean hasInventorySpace(Minecraft mc, ItemStack result) {
         if (mc.player == null || result.isEmpty()) return false;
         int room = 0;
-        for (ItemStack stack : mc.player.getInventory().items) {
+        for (ItemStack stack : mc.player.getInventory().getNonEquipmentItems()) {
             if (stack.isEmpty()) room += result.getMaxStackSize();
             else if (ItemStack.isSameItemSameComponents(stack, result))
                 room += Math.max(0, stack.getMaxStackSize() - stack.getCount());
