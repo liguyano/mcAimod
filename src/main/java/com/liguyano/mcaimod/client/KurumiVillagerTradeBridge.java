@@ -109,7 +109,7 @@ public final class KurumiVillagerTradeBridge {
         phase = Phase.NAVIGATING;
         phaseStarted = System.currentTimeMillis();
         lastSucceeded = false;
-        lastReport = "{\\"success\\":false,\\"message\\":\\"正在前往指定村民\\"}";
+        lastReport = "{\"success\":false,\"message\":\"正在前往指定村民\"}";
         KurumiWebMonitor.log("村民交易：按 UUID 前往 "
                 + (selected.hasCustomName() ? selected.getCustomName().getString() : "村民")
                 + "（" + selected.getVillagerData().getProfession() + "），UUID=" + selectedId);
