@@ -422,7 +422,7 @@ public final class KurumiPseudoExecutor {
                 awaitingVillagerTrade = false;
                 String tradeReport = KurumiVillagerTradeBridge.lastReport();
                 lastResultSuccess = KurumiVillagerTradeBridge.lastSucceeded();
-                observe("村民交易列表（只读）", tradeReport);
+                observe("村民交易/自动购买结果", tradeReport);
                 finishPendingAction(lastResultSuccess, tradeReport);
                 if (!lastResultSuccess && !assignedResult) cancel();
             } else if (awaitingCraft) {
@@ -903,6 +903,20 @@ public final class KurumiPseudoExecutor {
                         } else if (outcome.success()) {
                             lastResultSuccess = KurumiVillagerTradeBridge.lastSucceeded();
                             observe("村民交易列表（只读）", KurumiVillagerTradeBridge.lastReport());
+                        }
+                    } else if ("trade_for".equals(name)) {
+                        if (args.isEmpty() || args.size() > 2)
+                            throw new IllegalArgumentException("trade_for 需要目标物品名称或ID，可选第二个参数为目标数量");
+                        String itemQuery = KurumiExpressions.text(args.get(0));
+                        int quantity = args.size() == 2 ? KurumiExpressions.integer(args.get(1)) : 1;
+                        outcome = KurumiVillagerTradeBridge.tradeFor(itemQuery, quantity);
+                        if (outcome.success() && KurumiVillagerTradeBridge.busy()) {
+                            awaitingVillagerTrade = true;
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        } else if (outcome.success()) {
+                            lastResultSuccess = KurumiVillagerTradeBridge.lastSucceeded();
+                            observe("自动村民交易结果", KurumiVillagerTradeBridge.lastReport());
                         }
                     } else if ("put_item".equals(name) || "take_item".equals(name)) {
                         if ("put_item".equals(name)) {
