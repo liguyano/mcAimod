@@ -73,6 +73,7 @@ public final class KurumiAutoCraftBridge {
             return new BaritoneBridge.Result(false, "尚未进入游戏");
         if (job != null || KurumiPlanExecutor.busy())
             return new BaritoneBridge.Result(false, "上一项任务仍在执行");
+        lastSucceeded = false;
         Object recipe = findCraftingRecipe(itemId);
         if (recipe == null) {
             lastSucceeded = false;
