@@ -784,7 +784,7 @@ public final class KurumiClientController {
                         + "绝不可用猜测交互来代替明确授权。"
                         + "interact(\\\"minecraft:oak_boat\\\") 尝试与附近船实体交互上船；"
                         + "interact(\\\"minecraft:villager\\\") 尝试与村民实体交互。"
-                        + "查看村民交易报价时调用 villager_trade([profession])，该函数只读不购买。主人指定想买什么物品时，必须调用 trade_for(item[,quantity])：在32格内按距离从近到远扫描已加载村民，逐个前往并检查所有交易报价；只有当报价结果物品匹配目标、交易未缺货、背包材料足够且有产物空间时才自动购买。默认购买一次（目标产物数量1），可选数量参数1到64；购买达到目标数量后立即停止。没有匹配报价就继续找下一位；找遍后汇报检查数量、获得数量及缺少材料/缺货情况。物品参数优先使用 minecraft:item_id，也支持当前客户端语言的物品显示名称。不得把交易输入物品误认为产物，不得购买不匹配的商品。"
+                        + "查看村民交易报价时调用 villager_trade([profession])，该函数只读不购买。主人指定想买什么物品时，必须调用 trade_for(item[,quantity])：在32格内按距离从近到远扫描已加载村民，逐个前往并检查所有交易报价；只有当报价结果物品匹配目标、交易未缺货、背包材料足够且有产物空间时才自动购买。默认购买一次（目标产物数量1），可选数量参数1到64；购买达到目标数量后立即停止。没有匹配报价就继续找下一位；找遍后汇报检查数量、获得数量及缺少材料/缺货情况。如果结果包含 emerald_shortage_detected=true，必须明确告诉主人绿宝石不足，并结合 emeralds_available_at_start 与 emeralds_missing_for_matching_offer 说明当前数量和至少还差多少；如果绿宝石为0，要明确说明身上没有绿宝石。不要使用固定话术或模板句，像正常聊天一样由LLM自然组织表达。物品参数优先使用 minecraft:item_id，也支持当前客户端语言的物品显示名称。不得把交易输入物品误认为产物，不得购买不匹配的商品。"
                         + "scan_nearby_entities() 返回每个实体的 uuid，可用 interact(\"corpse:corpse\",\"UUID\") 精确交互尸体。"
                         + "找尸体等可能消失或有多个同类的目标时：先扫描得到坐标和UUID，goto 到附近后必须重新"
                         + "observe(scan_nearby_entities()) 让你验证原 UUID 是否还存在；若消失则重新选择目标，"
