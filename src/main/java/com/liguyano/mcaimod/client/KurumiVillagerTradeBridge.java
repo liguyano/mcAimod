@@ -5,7 +5,7 @@ import com.google.gson.JsonObject;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.EntityHitResult;
@@ -48,7 +48,7 @@ public final class KurumiVillagerTradeBridge {
             return new BaritoneBridge.Result(false, "尚未进入游戏");
         List<Villager> villagers = mc.level.getEntitiesOfClass(Villager.class,
                 mc.player.getBoundingBox().inflate(32.0), entity -> entity.isAlive());
-        villagers.sort(Comparator.comparingDouble(mc.player::distanceToSqr));
+        villagers.sort(Comparator.comparingDouble((Villager villager) -> mc.player.distanceToSqr(villager)));
         JsonObject report = new JsonObject();
         report.addProperty("success", true);
         report.addProperty("scan_radius", 32);
