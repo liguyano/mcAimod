@@ -44,8 +44,12 @@ public final class KurumiVillagerTradeBridge {
         if (mc.player == null || mc.level == null || mc.gameMode == null)
             return new BaritoneBridge.Result(false, "尚未进入游戏");
         if (busy()) return new BaritoneBridge.Result(false, "正在查看另一位村民的交易");
-        if (mc.player.containerMenu instanceof MerchantMenu)
-            return readOffers((MerchantMenu) mc.player.containerMenu);
+        if (mc.player.containerMenu instanceof MerchantMenu menu) {
+            BaritoneBridge.Result result = readOffers(menu);
+            lastSucceeded = result.success();
+            lastReport = result.message();
+            return result;
+        }
 
         Villager nearest = null;
         double best = 32.0 * 32.0;
