@@ -36,6 +36,10 @@ public final class KurumiVillagerTradeBridge {
     private static String lastReport = "{\"success\":false,\"message\":\"尚未查看村民交易\"}";
 
     private static boolean purchaseMode;
+    private static boolean sellingMode;
+    private static int soldCount;
+    private static int expectedInputCount;
+    private static int emeraldsAtSellStart;
     private static String requestedItem = "";
     private static int requestedCount = 1;
     private static int obtainedCount;
@@ -79,6 +83,10 @@ public final class KurumiVillagerTradeBridge {
         phase = Phase.IDLE;
         targetId = null;
         purchaseMode = false;
+        sellingMode = false;
+        soldCount = 0;
+        expectedInputCount = 0;
+        emeraldsAtSellStart = 0;
         requestedItem = "";
         requestedCount = 1;
         obtainedCount = 0;
@@ -232,6 +240,70 @@ public final class KurumiVillagerTradeBridge {
                 + "，目标数量=" + requestedCount + "，将按距离逐个检查附近村民");
     }
 
+    /**
+     * Sell every available stack of the requested item for emeralds.
+     * Visits nearby villagers nearest-first, exhausting each matching offer
+     * while the offer has stock and the player still has the sale item.
+     */
+    public static BaritoneBridge.Result sellAll(String itemQuery) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null || mc.gameMode == null)
+            return new BaritoneBridge.Result(false, "尚未进入游戏");
+        if (busy()) return new BaritoneBridge.Result(false, "正在执行村民交易任务");
+        if (itemQuery == null || itemQuery.isBlank() || itemQuery.length() > 128)
+            return new BaritoneBridge.Result(false, "请提供要出售的物品名称或物品 ID");
+        if (!mc.player.containerMenu.getCarried().isEmpty())
+            return new BaritoneBridge.Result(false, "鼠标光标上拿着物品，请先放回背包");
+        if (mc.player.containerMenu != mc.player.inventoryMenu) {
+            if (mc.player.containerMenu instanceof MerchantMenu) mc.player.closeContainer();
+            else return new BaritoneBridge.Result(false, "请先关闭当前容器，再开始出售");
+        }
+
+        requestedItem = itemQuery.strip();
+        requestedCount = 0; // Sell-all mode is bounded by current inventory and merchant stock.
+        obtainedCount = 0;
+        soldCount = 0;
+        expectedInputCount = 0;
+        purchaseMode = false;
+        sellingMode = true;
+        emeraldsAtSellStart = countInventoryItem(mc, "minecraft:emerald");
+        candidateIndex = 0;
+        candidates.clear();
+        skippedNoFunds = 0;
+        skippedOutOfStock = 0;
+        inspectedVillagers = 0;
+        lastSkipReason = "";
+        lastSucceeded = false;
+
+        int available = countInventoryByQuery(mc, requestedItem);
+        if (available <= 0) {
+            resetTask();
+            return new BaritoneBridge.Result(false, "背包里没有可出售的 " + requestedItem);
+        }
+
+        List<Villager> villagers = mc.level.getEntitiesOfClass(Villager.class,
+                mc.player.getBoundingBox().inflate(32.0), entity -> entity.isAlive());
+        villagers.sort(Comparator.comparingDouble((Villager villager) -> mc.player.distanceToSqr(villager)));
+        for (Villager villager : villagers)
+            if (mc.player.distanceToSqr(villager) <= 32.0 * 32.0)
+                candidates.add(villager.getUUID());
+        if (candidates.isEmpty()) {
+            resetTask();
+            return new BaritoneBridge.Result(false, "32格范围内没有已加载的村民");
+        }
+
+        lastReport = "{\\"success\\":false,\\"message\\":\\"正在寻找收购报价\\"}";
+        KurumiWebMonitor.log("村民自动出售：物品=" + requestedItem + "，背包数量=" + available
+                + "，附近村民=" + candidates.size());
+        if (!navigateNextVillager(mc)) {
+            String reason = lastReport;
+            resetTask();
+            return new BaritoneBridge.Result(false, reason);
+        }
+        return new BaritoneBridge.Result(true, "已启动自动出售：" + requestedItem
+                + "，将逐个检查附近村民，直到物品售完或没有可用收购报价");
+    }
+
     private static boolean navigateNextVillager(Minecraft mc) {
         BaritoneBridge.stop();
         if (mc.player != null && mc.player.containerMenu instanceof MerchantMenu)
@@ -257,7 +329,12 @@ public final class KurumiVillagerTradeBridge {
                     .getKey(villager.getVillagerData().profession().value()) + "，坐标=" + villager.blockPosition());
             return true;
         }
-        finishPurchase(false, "检查完附近 " + inspectedVillagers + " 位村民，均未完成目标交易");
+        if (sellingMode) {
+            finishSale(soldCount > 0, "已检查附近 " + inspectedVillagers
+                    + " 位村民；没有更多可用的绿宝石收购报价");
+        } else {
+            finishPurchase(false, "检查完附近 " + inspectedVillagers + " 位村民，均未完成目标交易");
+        }
         return false;
     }
 
@@ -272,7 +349,7 @@ public final class KurumiVillagerTradeBridge {
         long phaseTimeout = phase == Phase.NAVIGATING ? 45_000L
                 : phase == Phase.WAITING_FOR_TRADE || phase == Phase.WAITING_FOR_RESULT ? 8_000L : 12_000L;
         if (System.currentTimeMillis() - phaseStarted > phaseTimeout) {
-            if (purchaseMode && (phase == Phase.NAVIGATING || phase == Phase.WAITING_FOR_MENU
+            if ((purchaseMode || sellingMode) && (phase == Phase.NAVIGATING || phase == Phase.WAITING_FOR_MENU
                     || phase == Phase.WAITING_FOR_RESULT)) {
                 lastSkipReason = "某位村民寻路或交易菜单响应超时";
                 if (!navigateNextVillager(mc)) return;
@@ -285,7 +362,7 @@ public final class KurumiVillagerTradeBridge {
         if (phase == Phase.NAVIGATING) {
             var entity = mc.level.getEntity(targetId);
             if (!(entity instanceof Villager villager) || !villager.isAlive()) {
-                if (purchaseMode) { lastSkipReason = "目标村民已离开或卸载"; navigateNextVillager(mc); }
+                if (purchaseMode || sellingMode) { lastSkipReason = "目标村民已离开或卸载"; navigateNextVillager(mc); }
                 else fail("目标村民已离开或不再可用");
                 return;
             }
@@ -294,7 +371,7 @@ public final class KurumiVillagerTradeBridge {
             var interaction = mc.gameMode.interact(mc.player, villager,
                     new EntityHitResult(villager), InteractionHand.MAIN_HAND);
             if (!interaction.consumesAction()) {
-                if (purchaseMode) { lastSkipReason = "村民没有接受交互"; navigateNextVillager(mc); }
+                if (purchaseMode || sellingMode) { lastSkipReason = "村民没有接受交互"; navigateNextVillager(mc); }
                 else fail("已到达村民附近，但村民没有接受交互");
                 return;
             }
@@ -306,6 +383,7 @@ public final class KurumiVillagerTradeBridge {
         if (phase == Phase.WAITING_FOR_MENU && mc.player.containerMenu instanceof MerchantMenu menu) {
             inspectedVillagers++;
             if (purchaseMode) inspectForTargetItem(mc, menu);
+            else if (sellingMode) inspectForSaleItem(mc, menu);
             else {
                 BaritoneBridge.Result result = readOffers(menu);
                 lastSucceeded = result.success();
@@ -319,9 +397,18 @@ public final class KurumiVillagerTradeBridge {
 
         if (phase == Phase.WAITING_FOR_RESULT && mc.player.containerMenu instanceof MerchantMenu menu) {
             ItemStack result = menu.getSlot(2).getItem();
-            if (!result.isEmpty() && itemMatches(result, requestedItem)) {
+            if (!result.isEmpty() && (sellingMode
+                    ? itemMatches(result, "minecraft:emerald")
+                    : itemMatches(result, requestedItem))) {
                 expectedOutputCount = result.getCount();
                 usesBeforeTrade = menu.getOffers().get(selectedOfferIndex).getUses();
+                if (sellingMode) {
+                    expectedInputCount = countMatchingTradeInputs(menu, requestedItem);
+                    if (expectedInputCount <= 0) {
+                        fail("交易输入栏中没有放入指定出售物品，已停止以避免误交易");
+                        return;
+                    }
+                }
                 mc.gameMode.handleContainerInput(menu.containerId, 2, 0, ContainerInput.QUICK_MOVE, mc.player);
                 phase = Phase.WAITING_FOR_TRADE;
                 phaseStarted = System.currentTimeMillis();
@@ -341,7 +428,26 @@ public final class KurumiVillagerTradeBridge {
             }
             MerchantOffer offer = menu.getOffers().get(selectedOfferIndex);
             int currentInventoryCount = countInventoryByQuery(mc, requestedItem);
-            if (offer.getUses() > usesBeforeTrade || currentInventoryCount > inventoryCountBefore) {
+            if (offer.getUses() > usesBeforeTrade || (sellingMode && currentInventoryCount < inventoryCountBefore)) {
+                if (sellingMode) {
+                    soldCount += expectedInputCount;
+                    KurumiWebMonitor.log("自动出售：服务器已确认出售，累计出售 " + soldCount
+                            + "，获得绿宝石 " + (countInventoryItem(mc, "minecraft:emerald") - emeraldsAtSellStart));
+                    if (currentInventoryCount <= 0) {
+                        finishSale(true, "背包中的 " + requestedItem + " 已售完");
+                        return;
+                    }
+                    if (!offer.isOutOfStock() && hasRequiredItems(mc, offer)
+                            && hasInventorySpace(mc, offer.getResult())) {
+                        beginSelectedOffer(mc, menu, selectedOfferIndex);
+                        return;
+                    }
+                    if (tryNextSaleOffer(mc, menu, selectedOfferIndex + 1)) return;
+                    lastSkipReason = "该村民已无可继续使用的收购报价";
+                    navigateNextVillager(mc);
+                    return;
+                }
+
                 obtainedCount += Math.max(expectedOutputCount, currentInventoryCount - inventoryCountBefore);
                 KurumiWebMonitor.log("自动交易：服务器已确认交易，累计获得 " + obtainedCount + "/" + requestedCount);
                 if (obtainedCount >= requestedCount) {
@@ -353,7 +459,6 @@ public final class KurumiVillagerTradeBridge {
                     beginSelectedOffer(mc, menu, selectedOfferIndex);
                     return;
                 }
-                // Continue through the remaining offers of this villager before moving on.
                 if (tryNextMatchingOffer(mc, menu, selectedOfferIndex + 1)) return;
                 lastSkipReason = "该村民的目标交易已无法继续（材料不足、缺货或背包空间不足）";
                 navigateNextVillager(mc);
@@ -382,6 +487,46 @@ public final class KurumiVillagerTradeBridge {
         }
         lastSkipReason = "该村民没有可执行的目标物品交易";
         navigateNextVillager(mc);
+    }
+
+    private static void inspectForSaleItem(Minecraft mc, MerchantMenu menu) {
+        for (int i = 0; i < menu.getOffers().size(); i++) {
+            MerchantOffer offer = menu.getOffers().get(i);
+            if (!itemMatches(offer.getResult(), "minecraft:emerald")) continue;
+            if (!offerBuysItem(offer, requestedItem)) continue;
+            if (offer.isOutOfStock()) { skippedOutOfStock++; continue; }
+            if (!hasRequiredItems(mc, offer)) { skippedNoFunds++; continue; }
+            beginSelectedOffer(mc, menu, i);
+            return;
+        }
+        lastSkipReason = "该村民没有收购 " + requestedItem + " 并支付绿宝石的可用报价";
+        navigateNextVillager(mc);
+    }
+
+    private static boolean tryNextSaleOffer(Minecraft mc, MerchantMenu menu, int startIndex) {
+        for (int i = startIndex; i < menu.getOffers().size(); i++) {
+            MerchantOffer offer = menu.getOffers().get(i);
+            if (!itemMatches(offer.getResult(), "minecraft:emerald")
+                    || !offerBuysItem(offer, requestedItem) || offer.isOutOfStock()
+                    || !hasRequiredItems(mc, offer)) continue;
+            beginSelectedOffer(mc, menu, i);
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean offerBuysItem(MerchantOffer offer, String query) {
+        return itemMatches(offer.getCostA(), query)
+                || (!offer.getCostB().isEmpty() && itemMatches(offer.getCostB(), query));
+    }
+
+    private static int countMatchingTradeInputs(MerchantMenu menu, String query) {
+        int count = 0;
+        for (int slotIndex : new int[]{0, 1}) {
+            ItemStack stack = menu.getSlot(slotIndex).getItem();
+            if (!stack.isEmpty() && itemMatches(stack, query)) count += stack.getCount();
+        }
+        return count;
     }
 
     private static boolean tryNextMatchingOffer(Minecraft mc, MerchantMenu menu, int startIndex) {
@@ -563,6 +708,32 @@ public final class KurumiVillagerTradeBridge {
         return item;
     }
 
+    private static void finishSale(boolean success, String summary) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null && mc.player.containerMenu instanceof MerchantMenu)
+            mc.player.closeContainer();
+        BaritoneBridge.stop();
+        int emeraldsNow = countInventoryItem(mc, "minecraft:emerald");
+        JsonObject report = new JsonObject();
+        report.addProperty("success", success);
+        report.addProperty("mode", "sell_all_for_emeralds");
+        report.addProperty("sold_item", requestedItem);
+        report.addProperty("sold_count", soldCount);
+        report.addProperty("emeralds_at_start", emeraldsAtSellStart);
+        report.addProperty("emeralds_now", emeraldsNow);
+        report.addProperty("emeralds_earned", Math.max(0, emeraldsNow - emeraldsAtSellStart));
+        report.addProperty("remaining_item_count", countInventoryByQuery(mc, requestedItem));
+        report.addProperty("villagers_inspected", inspectedVillagers);
+        report.addProperty("villagers_total", candidates.size());
+        report.addProperty("skipped_out_of_stock", skippedOutOfStock);
+        report.addProperty("summary", summary);
+        if (!lastSkipReason.isBlank()) report.addProperty("last_skip_reason", lastSkipReason);
+        lastSucceeded = success;
+        lastReport = report.toString();
+        KurumiWebMonitor.log("村民自动出售完成：" + lastReport);
+        resetTask();
+    }
+
     private static void finishPurchase(boolean success, String summary) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null && mc.player.containerMenu instanceof MerchantMenu)
@@ -594,6 +765,10 @@ public final class KurumiVillagerTradeBridge {
 
     private static void fail(String reason) {
         if (phase == Phase.NAVIGATING) BaritoneBridge.stop();
+        if (sellingMode) {
+            finishSale(false, reason + "；已出售 " + soldCount + " 个 " + requestedItem);
+            return;
+        }
         if (purchaseMode) {
             finishPurchase(false, reason + "；已获得 " + obtainedCount + "/" + requestedCount);
             return;
