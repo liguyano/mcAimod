@@ -428,12 +428,12 @@ public final class KurumiVillagerTradeBridge {
             }
             MerchantOffer offer = menu.getOffers().get(selectedOfferIndex);
             int currentInventoryCount = countInventoryByQuery(mc, requestedItem);
-            if (offer.getUses() > usesBeforeTrade || (sellingMode && currentInventoryCount < inventoryCountBefore)) {
+            if (offer.getUses() > usesBeforeTrade || (!sellingMode && currentInventoryCount > inventoryCountBefore)) {
                 if (sellingMode) {
                     soldCount += expectedInputCount;
                     KurumiWebMonitor.log("自动出售：服务器已确认出售，累计出售 " + soldCount
                             + "，获得绿宝石 " + (countInventoryItem(mc, "minecraft:emerald") - emeraldsAtSellStart));
-                    if (currentInventoryCount <= 0) {
+                    if (countSaleItemAvailable(mc, menu, requestedItem) <= 0) {
                         finishSale(true, "背包中的 " + requestedItem + " 已售完");
                         return;
                     }
@@ -527,6 +527,10 @@ public final class KurumiVillagerTradeBridge {
             if (!stack.isEmpty() && itemMatches(stack, query)) count += stack.getCount();
         }
         return count;
+    }
+
+    private static int countSaleItemAvailable(Minecraft mc, MerchantMenu menu, String query) {
+        return countInventoryByQuery(mc, query) + countMatchingTradeInputs(menu, query);
     }
 
     private static boolean tryNextMatchingOffer(Minecraft mc, MerchantMenu menu, int startIndex) {
