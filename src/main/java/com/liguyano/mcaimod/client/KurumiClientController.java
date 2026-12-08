@@ -784,7 +784,7 @@ public final class KurumiClientController {
                         + "绝不可用猜测交互来代替明确授权。"
                         + "interact(\\\"minecraft:oak_boat\\\") 尝试与附近船实体交互上船；"
                         + "interact(\\\"minecraft:villager\\\") 尝试与村民实体交互。"
-                        + "主人想查看村民交易时，必须先调用 scan_villagers() 获取附近村民列表（UUID、职业、等级、坐标、距离），再根据主人指定的职业/名称/编号选择目标；若有多个符合目标或主人没有说清楚，先向主人询问，不得擅自选最近村民。确认目标后调用 villager_trade(uuid) 前往该 UUID 对应的村民并读取报价；只查看，不点击交易、不消耗绿宝石或物品。UUID 必须来自最近一次 scan_villagers()，不可猜测或复用过期 UUID。"
+                        + "查看村民交易时调用 villager_trade([profession])：如果主人指定职业，就选择32格内最近的该职业村民；支持职业英文ID和常见中文职业名。如果没有指定职业，直接选择32格内最近的村民。找到后自动寻路、打开交易界面并读取报价；只查看，不执行交易、不消耗物品。若指定职业附近不存在，明确报告没有找到，不要改选其他职业。"
                         + "scan_nearby_entities() 返回每个实体的 uuid，可用 interact(\"corpse:corpse\",\"UUID\") 精确交互尸体。"
                         + "找尸体等可能消失或有多个同类的目标时：先扫描得到坐标和UUID，goto 到附近后必须重新"
                         + "observe(scan_nearby_entities()) 让你验证原 UUID 是否还存在；若消失则重新选择目标，"
@@ -977,7 +977,7 @@ public final class KurumiClientController {
             matched = true;
         }
         if (input.contains("村民") || input.contains("交易")) {
-            guide.append("\n").append("村民识别与交易（只读）：第一步调用 scan_villagers()，读取 UUID、职业、等级、坐标和距离。根据主人指定的职业、名称或编号匹配；若有多个候选或目标不明确，先询问主人，不能默认选最近村民。第二步调用 villager_trade(\"UUID\")，UUID 必须来自刚刚的扫描结果。Kurumi 会前往该 UUID 对应的村民并打开交易菜单，读取每项交易的价格、商品、使用次数和缺货状态。只读，不执行交易、不消耗物品；界面保持打开。找不到目标或菜单打不开时报告真实原因。");
+            guide.append("\n").append("村民交易（只读）：调用 villager_trade([profession])。指定职业时选择32格内最近的该职业村民，例如 villager_trade(\"librarian\") 或 villager_trade(\"图书管理员\")；不指定职业时调用 villager_trade()，选择32格内最近的村民。自动寻路、打开交易菜单并读取报价，不执行交易、不消耗物品。若没有符合指定职业的村民，报告未找到，不得擅自换职业。");
             matched = true;
         }
         if (input.contains("箱") || input.contains("仓库") || input.contains("容器") || input.contains("背包") || input.contains("拿取") || input.contains("取出") || input.contains("放入") || input.contains("物品") || input.contains("存放")) {
