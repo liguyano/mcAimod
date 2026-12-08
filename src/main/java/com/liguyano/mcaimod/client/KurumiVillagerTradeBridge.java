@@ -403,9 +403,14 @@ public final class KurumiVillagerTradeBridge {
                 expectedOutputCount = result.getCount();
                 usesBeforeTrade = menu.getOffers().get(selectedOfferIndex).getUses();
                 if (sellingMode) {
-                    expectedInputCount = countMatchingTradeInputs(menu, requestedItem);
-                    if (expectedInputCount <= 0) {
+                    if (countMatchingTradeInputs(menu, requestedItem) <= 0) {
                         fail("交易输入栏中没有放入指定出售物品，已停止以避免误交易");
+                        return;
+                    }
+                    expectedInputCount = countSaleCostPerTrade(
+                            menu.getOffers().get(selectedOfferIndex), requestedItem);
+                    if (expectedInputCount <= 0) {
+                        fail("无法从当前报价确认每次实际消耗的出售物品数量，已停止以避免错误统计");
                         return;
                     }
                 }
@@ -531,6 +536,15 @@ public final class KurumiVillagerTradeBridge {
             ItemStack stack = menu.getSlot(slotIndex).getItem();
             if (!stack.isEmpty() && itemMatches(stack, query)) count += stack.getCount();
         }
+        return count;
+    }
+
+    /** Number of requested sale items consumed by one execution of this offer. */
+    private static int countSaleCostPerTrade(MerchantOffer offer, String query) {
+        int count = 0;
+        if (itemMatches(offer.getCostA(), query)) count += offer.getCostA().getCount();
+        if (!offer.getCostB().isEmpty() && itemMatches(offer.getCostB(), query))
+            count += offer.getCostB().getCount();
         return count;
     }
 
