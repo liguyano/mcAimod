@@ -408,9 +408,13 @@ public final class KurumiVillagerTradeBridge {
     }
 
     private static boolean hasRequiredItems(Minecraft mc, MerchantOffer offer) {
-        return countInventory(mc, offer.getCostA()) >= offer.getCostA().getCount()
-                && (offer.getCostB().isEmpty()
-                || countInventory(mc, offer.getCostB()) >= offer.getCostB().getCount());
+        ItemStack costA = offer.getCostA();
+        ItemStack costB = offer.getCostB();
+        if (costB.isEmpty()) return countInventory(mc, costA) >= costA.getCount();
+        if (ItemStack.isSameItemSameComponents(costA, costB))
+            return countInventory(mc, costA) >= costA.getCount() + costB.getCount();
+        return countInventory(mc, costA) >= costA.getCount()
+                && countInventory(mc, costB) >= costB.getCount();
     }
 
     private static int countInventory(Minecraft mc, ItemStack target) {
