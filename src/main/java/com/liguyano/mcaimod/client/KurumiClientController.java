@@ -259,6 +259,7 @@ public final class KurumiClientController {
         KurumiBedShortcut.cancel();
         KurumiChestBridge.cancel();
         KurumiInteractionBridge.cancel();
+        KurumiVillagerTradeBridge.cancel();
         KurumiBlockBreakingBridge.cancel();
         KurumiAutoCraftBridge.cancel();
         KurumiPickupBridge.cancel();
