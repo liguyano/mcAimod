@@ -437,7 +437,7 @@ public final class KurumiVillagerTradeBridge {
                         finishSale(true, "背包中的 " + requestedItem + " 已售完");
                         return;
                     }
-                    if (!offer.isOutOfStock() && hasRequiredItems(mc, offer)
+                    if (!offer.isOutOfStock() && hasRequiredSaleItems(mc, menu, offer)
                             && hasInventorySpace(mc, offer.getResult())) {
                         beginSelectedOffer(mc, menu, selectedOfferIndex);
                         return;
@@ -495,7 +495,7 @@ public final class KurumiVillagerTradeBridge {
             if (!itemMatches(offer.getResult(), "minecraft:emerald")) continue;
             if (!offerBuysItem(offer, requestedItem)) continue;
             if (offer.isOutOfStock()) { skippedOutOfStock++; continue; }
-            if (!hasRequiredItems(mc, offer)) { skippedNoFunds++; continue; }
+            if (!hasRequiredSaleItems(mc, menu, offer)) { skippedNoFunds++; continue; }
             beginSelectedOffer(mc, menu, i);
             return;
         }
@@ -508,7 +508,7 @@ public final class KurumiVillagerTradeBridge {
             MerchantOffer offer = menu.getOffers().get(i);
             if (!itemMatches(offer.getResult(), "minecraft:emerald")
                     || !offerBuysItem(offer, requestedItem) || offer.isOutOfStock()
-                    || !hasRequiredItems(mc, offer)) continue;
+                    || !hasRequiredSaleItems(mc, menu, offer)) continue;
             beginSelectedOffer(mc, menu, i);
             return true;
         }
@@ -569,6 +569,19 @@ public final class KurumiVillagerTradeBridge {
                 + (offer.getCostB().isEmpty() ? "" : " + " + stackLabel(offer.getCostB()));
         KurumiWebMonitor.log("自动交易：选择第 " + (offerIndex + 1) + " 项报价，"
                 + completedTradeDescription);
+    }
+
+    private static boolean hasRequiredSaleItems(Minecraft mc, MerchantMenu menu, MerchantOffer offer) {
+        ItemStack costA = offer.getCostA();
+        ItemStack costB = offer.getCostB();
+        int availableA = countInventory(mc, costA) + countMatchingTradeInputs(menu,
+                BuiltInRegistries.ITEM.getKey(costA.getItem()).toString());
+        if (costB.isEmpty()) return availableA >= costA.getCount();
+        if (ItemStack.isSameItemSameComponents(costA, costB))
+            return availableA >= costA.getCount() + costB.getCount();
+        int availableB = countInventory(mc, costB) + countMatchingTradeInputs(menu,
+                BuiltInRegistries.ITEM.getKey(costB.getItem()).toString());
+        return availableA >= costA.getCount() && availableB >= costB.getCount();
     }
 
     private static boolean hasRequiredItems(Minecraft mc, MerchantOffer offer) {
@@ -714,8 +727,11 @@ public final class KurumiVillagerTradeBridge {
 
     private static void finishSale(boolean success, String summary) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && mc.player.containerMenu instanceof MerchantMenu)
+        int remainingItems = mc.player == null ? 0 : countInventoryByQuery(mc, requestedItem);
+        if (mc.player != null && mc.player.containerMenu instanceof MerchantMenu menu) {
+            remainingItems += countMatchingTradeInputs(menu, requestedItem);
             mc.player.closeContainer();
+        }
         BaritoneBridge.stop();
         int emeraldsNow = countInventoryItem(mc, "minecraft:emerald");
         JsonObject report = new JsonObject();
@@ -726,7 +742,7 @@ public final class KurumiVillagerTradeBridge {
         report.addProperty("emeralds_at_start", emeraldsAtSellStart);
         report.addProperty("emeralds_now", emeraldsNow);
         report.addProperty("emeralds_earned", Math.max(0, emeraldsNow - emeraldsAtSellStart));
-        report.addProperty("remaining_item_count", countInventoryByQuery(mc, requestedItem));
+        report.addProperty("remaining_item_count", remainingItems);
         report.addProperty("villagers_inspected", inspectedVillagers);
         report.addProperty("villagers_total", candidates.size());
         report.addProperty("skipped_out_of_stock", skippedOutOfStock);
