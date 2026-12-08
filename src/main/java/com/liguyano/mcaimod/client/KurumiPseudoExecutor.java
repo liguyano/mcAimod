@@ -1079,13 +1079,26 @@ public final class KurumiPseudoExecutor {
                             }
                         }
                     } else if ("take_from_nearby_chests".equals(name)) {
-                        requireArgumentCount(name, args, 5);
-                        outcome = KurumiChestSearch.takeNearby(
-                                KurumiExpressions.integer(args.get(0)),
-                                KurumiExpressions.integer(args.get(1)),
-                                KurumiExpressions.integer(args.get(2)),
-                                KurumiExpressions.text(args.get(3)),
-                                KurumiExpressions.integer(args.get(4)));
+                        if (args.size() == 2) {
+                            var player = Minecraft.getInstance().player;
+                            if (player == null) {
+                                outcome = new BaritoneBridge.Result(false, "尚未进入游戏");
+                            } else {
+                                var center = player.blockPosition();
+                                outcome = KurumiChestSearch.takeNearby(center.getX(), center.getY(), center.getZ(),
+                                        KurumiExpressions.text(args.get(0)),
+                                        KurumiExpressions.integer(args.get(1)));
+                            }
+                        } else if (args.size() == 5) {
+                            outcome = KurumiChestSearch.takeNearby(
+                                    KurumiExpressions.integer(args.get(0)),
+                                    KurumiExpressions.integer(args.get(1)),
+                                    KurumiExpressions.integer(args.get(2)),
+                                    KurumiExpressions.text(args.get(3)),
+                                    KurumiExpressions.integer(args.get(4)));
+                        } else {
+                            throw new IllegalArgumentException("take_from_nearby_chests 支持物品ID与数量，或坐标加物品ID与数量");
+                        }
                         if (outcome.success()) awaitingChestSearch = true;
                     } else if ("search_chests".equals(name)) {
                         if (args.size()!=1) throw new IllegalArgumentException("search_chests 需要一个物品ID");
