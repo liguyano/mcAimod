@@ -292,7 +292,7 @@ public final class KurumiVillagerTradeBridge {
             return new BaritoneBridge.Result(false, "32格范围内没有已加载的村民");
         }
 
-        lastReport = "{\\"success\\":false,\\"message\\":\\"正在寻找收购报价\\"}";
+        lastReport = "{\"success\":false,\"message\":\"正在寻找收购报价\"}";
         KurumiWebMonitor.log("村民自动出售：物品=" + requestedItem + "，背包数量=" + available
                 + "，附近村民=" + candidates.size());
         if (!navigateNextVillager(mc)) {
