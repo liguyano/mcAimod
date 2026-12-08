@@ -784,7 +784,7 @@ public final class KurumiClientController {
                         + "绝不可用猜测交互来代替明确授权。"
                         + "interact(\\\"minecraft:oak_boat\\\") 尝试与附近船实体交互上船；"
                         + "interact(\\\"minecraft:villager\\\") 尝试与村民实体交互。"
-                        + "查看村民交易时调用 villager_trade([profession])：如果主人指定职业，就选择32格内最近的该职业村民；支持职业英文ID和常见中文职业名。如果没有指定职业，直接选择32格内最近的村民。找到后自动寻路、打开交易界面并读取报价；只查看，不执行交易、不消耗物品。若指定职业附近不存在，明确报告没有找到，不要改选其他职业。"
+                        + "查看村民交易报价时调用 villager_trade([profession])，该函数只读不购买。主人指定想买什么物品时，必须调用 trade_for(item[,quantity])：在32格内按距离从近到远扫描已加载村民，逐个前往并检查所有交易报价；只有当报价结果物品匹配目标、交易未缺货、背包材料足够且有产物空间时才自动购买。默认购买一次（目标产物数量1），可选数量参数1到64；购买达到目标数量后立即停止。没有匹配报价就继续找下一位；找遍后汇报检查数量、获得数量及缺少材料/缺货情况。物品参数优先使用 minecraft:item_id，也支持当前客户端语言的物品显示名称。不得把交易输入物品误认为产物，不得购买不匹配的商品。"
                         + "scan_nearby_entities() 返回每个实体的 uuid，可用 interact(\"corpse:corpse\",\"UUID\") 精确交互尸体。"
                         + "找尸体等可能消失或有多个同类的目标时：先扫描得到坐标和UUID，goto 到附近后必须重新"
                         + "observe(scan_nearby_entities()) 让你验证原 UUID 是否还存在；若消失则重新选择目标，"
@@ -977,7 +977,7 @@ public final class KurumiClientController {
             matched = true;
         }
         if (input.contains("村民") || input.contains("交易")) {
-            guide.append("\n").append("村民交易（只读）：调用 villager_trade([profession])。指定职业时选择32格内最近的该职业村民，例如 villager_trade(\"librarian\") 或 villager_trade(\"图书管理员\")；不指定职业时调用 villager_trade()，选择32格内最近的村民。自动寻路、打开交易菜单并读取报价，不执行交易、不消耗物品。若没有符合指定职业的村民，报告未找到，不得擅自换职业。");
+            guide.append("\n").append("村民交易工具：只查看报价用 villager_trade([profession])，不会购买。主人指定要买的物品时用 trade_for(\"minecraft:item_id\"[,数量])，例如 trade_for(\"minecraft:diamond\", 4)。它会按距离逐个前往32格内村民，检查交易结果栏的物品；只有目标产物匹配、未缺货、背包材料足够且有空间才执行交易。默认购买一次，数量参数表示想获得的目标物品数量，达到后停止。没有匹配则继续下一个村民，全部找完如实报告。");
             matched = true;
         }
         if (input.contains("箱") || input.contains("仓库") || input.contains("容器") || input.contains("背包") || input.contains("拿取") || input.contains("取出") || input.contains("放入") || input.contains("物品") || input.contains("存放")) {
