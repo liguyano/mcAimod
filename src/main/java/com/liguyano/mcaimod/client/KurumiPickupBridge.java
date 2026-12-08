@@ -138,9 +138,11 @@ public final class KurumiPickupBridge {
         }
         int remaining = mc.level == null ? 0 : nearbyFromStart(mc, activeFilter).stream()
                 .mapToInt(entity -> entity.getItem().getCount()).sum();
-        lastSucceeded = remaining == 0;
-        lastReport = message + "；本次实际拾取约 " + picked + " 个物品；仍在原始扫描区域内的掉落物 "
-                + remaining + " 个；因无法接近或寻路结束未拾取而跳过 " + skippedCount + " 个目标。";
+        int initialTotal = initialDroppedCounts.values().stream().mapToInt(Integer::intValue).sum();
+        lastSucceeded = remaining == 0 && picked >= initialTotal;
+        lastReport = message + "；开始时扫描到 " + initialTotal + " 个物品；本次实际拾取约 " + picked
+                + " 个；仍在原始扫描区域内的掉落物 " + remaining + " 个；因无法接近或寻路结束未拾取而跳过 "
+                + skippedCount + " 个目标。";
         KurumiWebMonitor.log("pickup_item_all: " + lastReport);
         cancel();
     }
