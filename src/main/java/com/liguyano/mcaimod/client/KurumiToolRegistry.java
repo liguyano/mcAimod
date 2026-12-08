@@ -67,8 +67,8 @@ public final class KurumiToolRegistry {
         add("break_block(block_id,x,y,z) / break_block(x,y,z)", "harvest", "破坏单个邻近方块");
         add("chain_on()", "harvest", "启动连锁破坏");
         add("chain_off()", "harvest", "关闭连锁破坏");
-        add("pickup_all()", "harvest", "拾取掉落物");
-        add("pickup_item_all(item_id)", "harvest", "拾取指定掉落物");
+        add("pickup_all()", "harvest", "对初始范围内掉落物逐个寻路拾取；禁止放置方块/垫脚；自动识别完成并汇报拾取结果");
+        add("pickup_item_all(item_id)", "harvest", "对初始范围内指定掉落物逐个寻路拾取；禁止放置方块/垫脚；自动识别完成并汇报拾取结果");
         add("farm(radius)", "harvest", "种植收获指令");
         add("fish()", "fish", "开始持续钓鱼");
         add("stop_fishing()", "fish", "停止钓鱼");
