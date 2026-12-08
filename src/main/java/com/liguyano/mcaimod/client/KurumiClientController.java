@@ -153,6 +153,7 @@ public final class KurumiClientController {
         KurumiBedShortcut.install();
         KurumiChestBridge.install();
         KurumiInteractionBridge.install();
+        KurumiVillagerTradeBridge.install();
         KurumiBlockBreakingBridge.install();
         KurumiAutoCraftBridge.install();
         KurumiPickupBridge.install();
@@ -210,6 +211,7 @@ public final class KurumiClientController {
         KurumiBedShortcut.resetWorld();
         KurumiChestBridge.cancel();
         KurumiInteractionBridge.cancel();
+        KurumiVillagerTradeBridge.cancel();
         KurumiBlockBreakingBridge.cancel();
         KurumiAutoCraftBridge.cancel();
         KurumiPickupBridge.cancel();
