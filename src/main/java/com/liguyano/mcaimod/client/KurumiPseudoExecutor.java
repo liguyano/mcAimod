@@ -100,6 +100,7 @@ public final class KurumiPseudoExecutor {
     private static boolean awaitingContainerTransfer;
     private static boolean awaitingExternal;
     private static boolean awaitingVillagerTrade;
+    private static boolean awaitingPickup;
     private static boolean awaitingCraft;
     private static boolean awaitingMenu;
     private static boolean awaitingChestMenu;
@@ -182,7 +183,9 @@ public final class KurumiPseudoExecutor {
         sleepUntil = 0;
         awaitingExternal = false;
         awaitingVillagerTrade = false;
+        awaitingPickup = false;
         KurumiVillagerTradeBridge.cancel();
+        KurumiPickupBridge.cancel();
         awaitingCraft = false;
         awaitingMenu = false;
         awaitingChestMenu = false;
@@ -411,7 +414,9 @@ public final class KurumiPseudoExecutor {
             if (KurumiVillagerTradeBridge.busy() || KurumiLongTaskBridge.busy() || KurumiAutoCraftBridge.busy()
                     || KurumiTakeAllBridge.busy()
                     || KurumiChestBridge.busy() || KurumiPickupBridge.busy()) {
-                if (System.currentTimeMillis() - externalStarted > (KurumiLongTaskBridge.busy() || KurumiVillagerTradeBridge.busy() ? 300000L : 90000L)) {
+                long timeout = (KurumiLongTaskBridge.busy() || KurumiVillagerTradeBridge.busy())
+                        ? 300000L : KurumiPickupBridge.busy() ? 150000L : 90000L;
+                if (System.currentTimeMillis() - externalStarted > timeout) {
                     KurumiWebMonitor.log("异步操作等待超时，停止脚本");
                     cancel();
                 }
@@ -424,6 +429,13 @@ public final class KurumiPseudoExecutor {
                 lastResultSuccess = KurumiVillagerTradeBridge.lastSucceeded();
                 observe("村民交易/自动购买结果", tradeReport);
                 finishPendingAction(lastResultSuccess, tradeReport);
+                if (!lastResultSuccess && !assignedResult) cancel();
+            } else if (awaitingPickup) {
+                awaitingPickup = false;
+                String pickupReport = KurumiPickupBridge.lastReport();
+                lastResultSuccess = KurumiPickupBridge.lastSucceeded();
+                observe("掉落物拾取结果", pickupReport);
+                finishPendingAction(lastResultSuccess, pickupReport);
                 if (!lastResultSuccess && !assignedResult) cancel();
             } else if (awaitingCraft) {
                 awaitingCraft = false;
@@ -1046,6 +1058,7 @@ public final class KurumiPseudoExecutor {
                                     || KurumiTakeAllBridge.busy() || KurumiVillagerTradeBridge.busy() || KurumiChestBridge.busy()
                                     || KurumiPickupBridge.busy()) {
                                 awaitingExternal = true;
+                                awaitingPickup = KurumiPickupBridge.busy();
                                 externalStarted = System.currentTimeMillis();
                             }
                         }
@@ -1222,6 +1235,7 @@ public final class KurumiPseudoExecutor {
                             || KurumiTakeAllBridge.busy()
                             || KurumiChestBridge.busy() || KurumiPickupBridge.busy())) {
                         awaitingExternal = true;
+                        awaitingPickup = KurumiPickupBridge.busy();
                         externalStarted = System.currentTimeMillis();
                     }
                     return;
