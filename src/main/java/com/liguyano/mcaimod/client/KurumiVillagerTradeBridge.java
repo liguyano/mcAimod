@@ -496,6 +496,10 @@ public final class KurumiVillagerTradeBridge {
             if (!offerBuysItem(offer, requestedItem)) continue;
             if (offer.isOutOfStock()) { skippedOutOfStock++; continue; }
             if (!hasRequiredSaleItems(mc, menu, offer)) { skippedNoFunds++; continue; }
+            if (!hasInventorySpace(mc, offer.getResult())) {
+                lastSkipReason = "背包没有足够空间接收绿宝石";
+                continue;
+            }
             beginSelectedOffer(mc, menu, i);
             return;
         }
@@ -508,7 +512,8 @@ public final class KurumiVillagerTradeBridge {
             MerchantOffer offer = menu.getOffers().get(i);
             if (!itemMatches(offer.getResult(), "minecraft:emerald")
                     || !offerBuysItem(offer, requestedItem) || offer.isOutOfStock()
-                    || !hasRequiredSaleItems(mc, menu, offer)) continue;
+                    || !hasRequiredSaleItems(mc, menu, offer)
+                    || !hasInventorySpace(mc, offer.getResult())) continue;
             beginSelectedOffer(mc, menu, i);
             return true;
         }
