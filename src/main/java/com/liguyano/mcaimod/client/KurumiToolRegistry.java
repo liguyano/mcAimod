@@ -35,6 +35,7 @@ public final class KurumiToolRegistry {
         add("check_inventory_item(item_id)", "inventory", "查询背包数量");
         add("check_inventory_count(item_id)", "inventory", "查询背包数量");
         add("get_crafting_recipe(item_id)", "craft", "查询服务器同步配方");
+        add("craft(item_id,quantity)", "craft", "检查背包材料；不足时返回缺料数据，充足时自动寻找工作台并制作");
         add("get_skill(skill_name)", "memory", "读取技能说明");
         add("get_fishing_status()", "fish", "钓鱼状态");
         add("goto(x,y,z)", "move", "目标附近寻路并验证结果");
@@ -84,6 +85,7 @@ public final class KurumiToolRegistry {
         add("list_remembered_blocks()", "memory", "列出地点");
         add("get_remembered_block_at(index)", "memory", "指定记忆索引");
         add("take_from_memory(name,item_id,count)", "container", "从记忆箱子取物");
+        add("take_from_nearby_chests(x,y,z,item_id,quantity)", "container", "以指定坐标为中心逐个检查附近已加载箱子，累计取出指定数量");
         add("observe(value1,value2,...)", "observe", "一次交还最多7项观察结果给模型；可混合至多一张 screenshot() 截图；单参数兼容旧用法");
         add("talk(message)", "observe", "向公屏发言");
     }
