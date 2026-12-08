@@ -18,6 +18,8 @@ public final class KurumiToolRegistry {
     }
     static {
         add("scan_nearby_entities()", "entity", "扫描附近实体，按距离排序，包含 uuid 与坐标");
+        add("scan_villagers()", "entity", "扫描附近村民，返回 UUID、职业、等级、坐标和距离；必须先扫描再选择目标");
+        add("villager_trade(uuid)", "entity", "前往 UUID 指定的村民并只读查看交易，绝不自动选择最近村民");
         add("get_position()", "move", "获取当前位置");
         add("get_player_status()", "observe", "获取血量饥饿等");
         add("get_environment()", "observe", "周围环境");
