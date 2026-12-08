@@ -783,6 +783,8 @@ public final class KurumiClientController {
                         + "绝不可用猜测交互来代替明确授权。"
                         + "interact(\\\"minecraft:oak_boat\\\") 尝试与附近船实体交互上船；"
                         + "interact(\\\"minecraft:villager\\\") 尝试与村民实体交互。"
+                        + "主人想查看村民交易时，优先调用 villager_trade()：自动寻找最近村民、走到附近、"
+                        + "打开交易界面并读取全部报价；只查看，不点击交易、不消耗绿宝石或物品。"
                         + "scan_nearby_entities() 返回每个实体的 uuid，可用 interact(\"corpse:corpse\",\"UUID\") 精确交互尸体。"
                         + "找尸体等可能消失或有多个同类的目标时：先扫描得到坐标和UUID，goto 到附近后必须重新"
                         + "observe(scan_nearby_entities()) 让你验证原 UUID 是否还存在；若消失则重新选择目标，"
@@ -972,6 +974,13 @@ public final class KurumiClientController {
         boolean matched = false;
         if (input.contains("尸体") || input.contains("遗体") || input.contains("corpse") || input.contains("实体") || input.contains("上船") || input.contains("村民")) {
             guide.append("\n").append("实体与尸体：scan_nearby_entities() 返回 {success,tool,entities}；success 表示扫描调用成功，entities 为按距离排序的列表，每项有 type/uuid/x/y/z。直接 for e in scan.entities 遍历。找最近的 corpse:corpse，记录 UUID；goto 到附近后重新扫描确认 UUID，interact(\"corpse:corpse\",uuid) 精确交互；inspect_container() 检查界面，再 take_all_items()，观察剩余物品。交互默认不自动转头。");
+            matched = true;
+        }
+        if (input.contains("村民") || input.contains("交易")) {
+            guide.append("\\n").append("村民交易（只读）：调用 villager_trade()。Kurumi 会寻找32格内最近的已加载村民，"
+                    + "自动寻路并打开交易菜单，读取每项交易的所需物品、数量、可获得物品、使用次数和是否缺货。"
+                    + "本动作不会执行交易，不会消耗绿宝石或背包物品；交易界面保持打开供玩家查看。"
+                    + "若找不到村民或菜单无法打开，报告实际失败原因，不要声称已查看。");
             matched = true;
         }
         if (input.contains("箱") || input.contains("仓库") || input.contains("容器") || input.contains("背包") || input.contains("拿取") || input.contains("取出") || input.contains("放入") || input.contains("物品") || input.contains("存放")) {
