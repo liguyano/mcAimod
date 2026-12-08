@@ -130,7 +130,8 @@ public final class KurumiVillagerTradeBridge {
             var offer = list.get(i);
             JsonObject item = new JsonObject();
             item.addProperty("index", i + 1);
-            item.add("cost_a", stackDetails(offer.getBaseCostA()));
+            item.add("cost_a", stackDetails(offer.getCostA()));
+            item.add("base_cost_a", stackDetails(offer.getBaseCostA()));
             ItemStack costB = offer.getCostB();
             if (!costB.isEmpty()) item.add("cost_b", stackDetails(costB));
             item.add("result", stackDetails(offer.getResult()));
