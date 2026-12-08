@@ -99,6 +99,7 @@ public final class KurumiPseudoExecutor {
     private static boolean awaitingItemUse;
     private static boolean awaitingContainerTransfer;
     private static boolean awaitingExternal;
+    private static boolean awaitingVillagerTrade;
     private static boolean awaitingCraft;
     private static boolean awaitingMenu;
     private static boolean awaitingChestMenu;
@@ -180,6 +181,8 @@ public final class KurumiPseudoExecutor {
         awaitingContainerTransfer = false;
         sleepUntil = 0;
         awaitingExternal = false;
+        awaitingVillagerTrade = false;
+        KurumiVillagerTradeBridge.cancel();
         awaitingCraft = false;
         awaitingMenu = false;
         awaitingChestMenu = false;
@@ -415,7 +418,14 @@ public final class KurumiPseudoExecutor {
                 return;
             }
             awaitingExternal = false;
-            if (awaitingCraft) {
+            if (awaitingVillagerTrade) {
+                awaitingVillagerTrade = false;
+                String tradeReport = KurumiVillagerTradeBridge.lastReport();
+                lastResultSuccess = KurumiVillagerTradeBridge.lastSucceeded();
+                observe("村民交易列表（只读）", tradeReport);
+                finishPendingAction(lastResultSuccess, tradeReport);
+                if (!lastResultSuccess && !assignedResult) cancel();
+            } else if (awaitingCraft) {
                 awaitingCraft = false;
                 String craftStatus = KurumiAutoCraftBridge.status();
                 observe("合成任务结果", craftStatus);
@@ -874,6 +884,15 @@ public final class KurumiPseudoExecutor {
                                     : KurumiEquipBridge.mainHand(id);
                             if (outcome.success() && "use_item".equals(name)) awaitingItemUse = true;
                         }
+                    } else if ("villager_trade".equals(name)) {
+                        requireArgumentCount(name, args, 0);
+                        outcome = KurumiVillagerTradeBridge.start();
+                        if (outcome.success() && KurumiVillagerTradeBridge.busy())
+                            awaitingVillagerTrade = true;
+                        else if (outcome.success()) {
+                            lastResultSuccess = KurumiVillagerTradeBridge.lastSucceeded();
+                            observe("村民交易列表（只读）", KurumiVillagerTradeBridge.lastReport());
+                        }
                     } else if ("put_item".equals(name) || "take_item".equals(name)) {
                         if ("put_item".equals(name)) {
                             if (args.size() != 2 && args.size() != 3)
@@ -987,7 +1006,7 @@ public final class KurumiPseudoExecutor {
                                 menuStarted = System.currentTimeMillis();
                             }
                             if (KurumiLongTaskBridge.busy() || KurumiAutoCraftBridge.busy()
-                                    || KurumiTakeAllBridge.busy() || KurumiChestBridge.busy()
+                                    || KurumiTakeAllBridge.busy() || KurumiVillagerTradeBridge.busy() || KurumiChestBridge.busy()
                                     || KurumiPickupBridge.busy()) {
                                 awaitingExternal = true;
                                 externalStarted = System.currentTimeMillis();
