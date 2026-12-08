@@ -838,7 +838,7 @@ public final class KurumiClientController {
                         + "get_remembered_block_at(i)、i = i + 1 遍历；记忆不等于方块仍然存在。"
                         + "取物：take_from_memory(\\\"chest_1\\\",\\\"minecraft:diamond\\\",4)，"
                         + "会回到记忆的指定箱子并读取服务器同步菜单，不会误取最近的其他箱子。"
-                        + "批量区域取物优先使用 take_from_nearby_chests(x,y,z,item_id,quantity)：以给定坐标为中心，在水平24格、垂直6格的已加载区域内按距离逐个检查最多24个普通箱子，只取所需数量；任务完成后结构化结果会交还给你，包含实际获得数量、缺少数量和跳过的箱子。"
+                        + "从箱子取指定物品时优先直接调用 take_from_nearby_chests(item_id,quantity)，由底层以 Kurumi 当前坐标为中心搜索，无需先查询位置、搜索箱子或询问箱子坐标。只有主人指定其他搜索区域时才使用 take_from_nearby_chests(x,y,z,item_id,quantity)。以搜索中心，在水平24格、垂直6格的已加载区域内按距离逐个检查最多24个普通箱子，只取所需数量；任务完成后结构化结果会交还给你，包含实际获得数量、缺少数量和跳过的箱子。"
                         + "制作普通工作台物品优先使用 craft(item_id,quantity)：本地查询服务器同步配方并检查背包；材料不足时返回具体缺料数据，不会自动从箱子取物；材料充足时自动寻找附近工作台、寻路、打开并制作，最后验证产物。不要逐格手动操作工作台来完成普通配方。"
                         + "搜索和取出是独立操作，不要假定已找到物品。"
                         + "危险的全部丢弃/全部取放及玩家攻击仅在主人明确要求时执行；不要攻击主人。"
@@ -957,7 +957,7 @@ public final class KurumiClientController {
         conversation.addAll(HISTORY.getOrDefault(sender, List.of()));
         String senderName = minecraft.getConnection().getPlayerInfo(sender) == null ? "未知" : minecraft.getConnection().getPlayerInfo(sender).getProfile().name();
         conversation.add(new ChatMessage("system",
-                "执行前澄清规则：若原木品种、数量、目标工作台或箱子等关键信息不确定，"
+                "执行前澄清规则：若原木品种、数量或用户明确要求的特定目标等关键信息不确定（普通附近取物无需指定箱子位置，普通合成无需指定工作台位置），"
                 + "且不能从本次对话历史、已保存记忆和游戏观察中唯一确定，"
                 + "不要自行猜测或选择默认值、不要先发出任何执行动作。"
                 + "此时只返回 JSON {\"type\":\"clarify\",\"question\":\"一条简短具体的问题\"}，"
@@ -982,7 +982,7 @@ public final class KurumiClientController {
             matched = true;
         }
         if (input.contains("箱") || input.contains("仓库") || input.contains("容器") || input.contains("背包") || input.contains("拿取") || input.contains("取出") || input.contains("放入") || input.contains("物品") || input.contains("存放")) {
-            guide.append("\n").append("容器：chest_target(x,y,z) 锁定箱子，close_container() 关闭菜单。chest_put_item_all(item_id) 放入指定物品。take_all_items() 从当前菜单取所有可取物品。inspect_container()/inspect_slot(i) 检查槽位。put_item(item_id,n,\"input\"/\"fuel\"/\"auto\"/\"grid_1\") 放入，take_item(item_id,n) 取出，需确认服务器同步。需要从一个区域累计取物时，调用 take_from_nearby_chests(x,y,z,item_id,quantity)，以给定坐标为中心逐个检查附近已加载箱子，只取指定数量；完成后读取结构化结果并自行向玩家解释。");
+            guide.append("\n").append("容器：chest_target(x,y,z) 锁定箱子，close_container() 关闭菜单。chest_put_item_all(item_id) 放入指定物品。take_all_items() 从当前菜单取所有可取物品。inspect_container()/inspect_slot(i) 检查槽位。put_item(item_id,n,\"input\"/\"fuel\"/\"auto\"/\"grid_1\") 放入，take_item(item_id,n) 取出，需确认服务器同步。普通取物请求优先直接调用 take_from_nearby_chests(item_id,quantity)，默认当前位置，不需要具体箱子坐标，也不需要先调用 find_nearest_block 或 search_chests。指定其他区域才用五参数形式 take_from_nearby_chests(x,y,z,item_id,quantity)。以搜索中心逐个检查附近已加载箱子，只取指定数量；完成后读取结构化结果并自行向玩家解释。");
             matched = true;
         }
         if (input.contains("砍") || input.contains("挖") || input.contains("采") || input.contains("农") || input.contains("树") || input.contains("原木") || input.contains("矿") || input.contains("连锁") || input.contains("拾取") || input.contains("收集")) {
