@@ -4,6 +4,8 @@ package com.liguyano.mcaimod.client;
 final class KurumiSurvivalPolicy {
     static final int EAT_AT_FOOD_LEVEL = 14;
     static final int FLEE_DISTANCE = 20;
+    static final double PROACTIVE_FLEE_RADIUS = 10.0;
+    static final double FLEE_CLEAR_RADIUS = 16.0;
     static final double MAX_ALLY_DISTANCE_SQUARED = 64 * 64;
 
     /** One hunger notification per episode, rearmed only after food recovers. */
@@ -36,6 +38,14 @@ final class KurumiSurvivalPolicy {
             }
         }
         return nearest;
+    }
+
+    static boolean shouldFleeFromThreat(double distanceSquared) {
+        return distanceSquared <= PROACTIVE_FLEE_RADIUS * PROACTIVE_FLEE_RADIUS;
+    }
+
+    static boolean shouldContinueFleeing(int hostileCount) {
+        return hostileCount > 0;
     }
 
     static boolean needsFood(int foodLevel, boolean canEat, boolean alreadyEating) {
