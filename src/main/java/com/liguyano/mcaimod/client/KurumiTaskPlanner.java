@@ -24,7 +24,7 @@ public final class KurumiTaskPlanner {
     public static boolean assignableAction(String method) {
         return java.util.Set.of("goto", "move", "look", "look_at", "interact", "use_item",
                 "hold_use_item", "equip_main_hand", "equip_armor", "put_item", "take_item",
-                "place_block", "break_block", "search_chests", "take_from_memory",
+                "place_block", "break_block", "search_chests", "take_from_memory", "take_from_nearby_chests", "craft",
                 "stop", "sleep_in_bed", "tpa_request", "tpa_accept", "tpa_request_to",
                 "craft_open", "chest_open", "chest_put_all", "chest_take_all",
                 "take_all_items", "drop_all", "drop_item_all", "drop", "pickup",
