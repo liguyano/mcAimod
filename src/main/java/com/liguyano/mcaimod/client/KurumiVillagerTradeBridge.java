@@ -33,7 +33,7 @@ public final class KurumiVillagerTradeBridge {
     private static UUID targetId;
     private static long phaseStarted;
     private static boolean lastSucceeded;
-    private static String lastReport = "{\\"success\\":false,\\"message\\":\\"尚未查看村民交易\\"}";
+    private static String lastReport = "{\"success\":false,\"message\":\"尚未查看村民交易\"}";
 
     private static boolean purchaseMode;
     private static String requestedItem = "";
@@ -164,7 +164,7 @@ public final class KurumiVillagerTradeBridge {
         phase = Phase.NAVIGATING;
         phaseStarted = System.currentTimeMillis();
         lastSucceeded = false;
-        lastReport = "{\\"success\\":false,\\"message\\":\\"正在前往目标村民\\"}";
+        lastReport = "{\"success\":false,\"message\":\"正在前往目标村民\"}";
         KurumiWebMonitor.log("村民交易查看：目标职业="
                 + BuiltInRegistries.VILLAGER_PROFESSION.getKey(selected.getVillagerData().profession().value())
                 + "，坐标=" + selected.blockPosition());
@@ -214,7 +214,7 @@ public final class KurumiVillagerTradeBridge {
             return new BaritoneBridge.Result(false, "32格范围内没有已加载的村民");
         }
 
-        lastReport = "{\\"success\\":false,\\"message\\":\\"正在搜索村民交易\\"}";
+        lastReport = "{\"success\":false,\"message\":\"正在搜索村民交易\"}";
         KurumiWebMonitor.log("自动交易搜索：目标物品=" + requestedItem + "，目标数量=" + requestedCount
                 + "，附近村民=" + candidates.size());
         if (!navigateNextVillager(mc)) {
