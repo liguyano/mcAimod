@@ -213,7 +213,7 @@ public final class KurumiTaskPlanner {
                 String method = node.get("method").getAsString();
                 String args = node.get("expression").getAsString();
                 if (!java.util.Set.of("goto", "talk", "observe", "fish", "stop_fishing", "sleep", "move", "look", "look_at", "interact", "use_item", "hold_use_item",
-                        "equip_main_hand", "place_block", "break_block", "search_chests", "take_from_memory", "chest_target", "close_container", "put_item", "take_item", "auto_swim_on", "auto_swim_off", "auto_swim_status", "villager_trade").contains(method) || args.length() > 500)
+                        "equip_main_hand", "place_block", "break_block", "search_chests", "take_from_memory", "chest_target", "close_container", "put_item", "take_item", "auto_swim_on", "auto_swim_off", "auto_swim_status", "scan_villagers", "villager_trade").contains(method) || args.length() > 500)
                     throw new IllegalArgumentException("invalid dynamic call");
                 statements.add(new Statement(op, new Step(method, args, 1,
                         null, null, null, ""), null, List.of(), List.of()));
