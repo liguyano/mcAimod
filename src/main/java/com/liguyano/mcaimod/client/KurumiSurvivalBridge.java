@@ -8,7 +8,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.item.ItemStack;
 
-/** Model-free response to hunger and attacks. Runs on the client tick thread. */
+/** Model-free response to hunger, nearby hostile mobs, and attacks. Runs on the client tick thread. */
 public final class KurumiSurvivalBridge {
     private static int tickCount, threatScanTicks, previousFood = 20, previousSlot, swappedSlot = -1;
     private static float previousHealth = -1;
