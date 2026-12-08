@@ -29,7 +29,7 @@ These are **capabilities and intended workflows**, not promises of reliable end-
 
 ### Villager trade inspection (read-only)
 
-Kurumi can use `villager_trade()` to find the nearest loaded villager within 32 blocks, navigate to it, open the merchant menu, and report each offer's current and base costs, result item, use count, and stock status. The menu remains open for the player to inspect. This action is read-only: it does not select an offer, trade, or consume emeralds/items.
+Kurumi first uses `scan_villagers()` to list loaded villagers within 32 blocks with UUID, profession ID, level, coordinates, and distance. The model must match the player's requested villager and ask for clarification if multiple candidates remain; it must never silently choose the nearest villager. It then calls `villager_trade(uuid)` to navigate to that exact UUID, open the merchant menu, and report each offer's current and base costs, result item, use count, and stock status. The menu remains open for the player to inspect. This action is read-only: it does not select an offer, trade, or consume emeralds/items.
 
 ### Autonomous survival reactions (experimental)
 
