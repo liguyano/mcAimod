@@ -47,6 +47,9 @@ public final class KurumiVillagerTradeBridge {
     private static int inventoryCountBefore;
     private static int skippedNoFunds;
     private static int skippedOutOfStock;
+    private static int emeraldsAvailable;
+    private static int emeraldsMissing;
+    private static boolean emeraldShortageDetected;
     private static int inspectedVillagers;
     private static String lastSkipReason = "";
     private static String selectedVillagerProfession = "";
@@ -199,6 +202,9 @@ public final class KurumiVillagerTradeBridge {
         candidates.clear();
         skippedNoFunds = 0;
         skippedOutOfStock = 0;
+        emeraldsAvailable = countInventoryItem(mc, "minecraft:emerald");
+        emeraldsMissing = 0;
+        emeraldShortageDetected = false;
         inspectedVillagers = 0;
         lastSkipReason = "";
         lastSucceeded = false;
@@ -362,7 +368,11 @@ public final class KurumiVillagerTradeBridge {
             MerchantOffer offer = menu.getOffers().get(i);
             if (!itemMatches(offer.getResult(), requestedItem)) continue;
             if (offer.isOutOfStock()) { skippedOutOfStock++; continue; }
-            if (!hasRequiredItems(mc, offer)) { skippedNoFunds++; continue; }
+            if (!hasRequiredItems(mc, offer)) {
+                skippedNoFunds++;
+                recordMissingMaterials(mc, offer);
+                continue;
+            }
             if (!hasInventorySpace(mc, offer.getResult())) {
                 lastSkipReason = "背包没有足够空间放入目标物品";
                 continue;
@@ -377,8 +387,13 @@ public final class KurumiVillagerTradeBridge {
     private static boolean tryNextMatchingOffer(Minecraft mc, MerchantMenu menu, int startIndex) {
         for (int i = startIndex; i < menu.getOffers().size(); i++) {
             MerchantOffer offer = menu.getOffers().get(i);
-            if (!itemMatches(offer.getResult(), requestedItem) || offer.isOutOfStock()
-                    || !hasRequiredItems(mc, offer) || !hasInventorySpace(mc, offer.getResult())) continue;
+            if (!itemMatches(offer.getResult(), requestedItem) || offer.isOutOfStock()) continue;
+            if (!hasRequiredItems(mc, offer)) {
+                skippedNoFunds++;
+                recordMissingMaterials(mc, offer);
+                continue;
+            }
+            if (!hasInventorySpace(mc, offer.getResult())) continue;
             beginSelectedOffer(mc, menu, i);
             return true;
         }
@@ -415,6 +430,34 @@ public final class KurumiVillagerTradeBridge {
             return countInventory(mc, costA) >= costA.getCount() + costB.getCount();
         return countInventory(mc, costA) >= costA.getCount()
                 && countInventory(mc, costB) >= costB.getCount();
+    }
+
+    private static void recordMissingMaterials(Minecraft mc, MerchantOffer offer) {
+        recordShortage(mc, offer.getCostA());
+        if (!offer.getCostB().isEmpty()) recordShortage(mc, offer.getCostB());
+    }
+
+    private static void recordShortage(Minecraft mc, ItemStack cost) {
+        if (cost.isEmpty()) return;
+        int available = countInventory(mc, cost);
+        int missing = Math.max(0, cost.getCount() - available);
+        if (missing <= 0) return;
+        String itemId = BuiltInRegistries.ITEM.getKey(cost.getItem()).toString();
+        if ("minecraft:emerald".equals(itemId)) {
+            emeraldShortageDetected = true;
+            emeraldsMissing = Math.max(emeraldsMissing, missing);
+        }
+    }
+
+    private static int countInventoryItem(Minecraft mc, String itemId) {
+        if (mc.player == null) return 0;
+        int count = 0;
+        for (ItemStack stack : mc.player.getInventory().getNonEquipmentItems()) {
+            if (!stack.isEmpty()
+                    && itemId.equals(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString()))
+                count += stack.getCount();
+        }
+        return count;
     }
 
     private static int countInventory(Minecraft mc, ItemStack target) {
@@ -538,6 +581,9 @@ public final class KurumiVillagerTradeBridge {
         report.addProperty("villagers_total", candidates.size());
         report.addProperty("skipped_no_funds", skippedNoFunds);
         report.addProperty("skipped_out_of_stock", skippedOutOfStock);
+        report.addProperty("emeralds_available_at_start", emeraldsAvailable);
+        report.addProperty("emerald_shortage_detected", emeraldShortageDetected);
+        if (emeraldShortageDetected) report.addProperty("emeralds_missing_for_matching_offer", emeraldsMissing);
         report.addProperty("summary", summary);
         if (!lastSkipReason.isBlank()) report.addProperty("last_skip_reason", lastSkipReason);
         lastSucceeded = success;
