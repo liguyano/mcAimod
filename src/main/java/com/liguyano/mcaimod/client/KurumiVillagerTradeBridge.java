@@ -62,10 +62,10 @@ public final class KurumiVillagerTradeBridge {
             entry.addProperty("name", villager.hasCustomName()
                     ? villager.getCustomName().getString() : "村民");
             String professionId = BuiltInRegistries.VILLAGER_PROFESSION
-                    .getKey(villager.getVillagerData().getProfession()).toString();
+                    .getKey(villager.getVillagerData().profession().value()).toString();
             entry.addProperty("profession_id", professionId);
             entry.addProperty("profession", professionId);
-            entry.addProperty("level", villager.getVillagerData().getLevel());
+            entry.addProperty("level", villager.getVillagerData().level());
             entry.addProperty("x", villager.getBlockX());
             entry.addProperty("y", villager.getBlockY());
             entry.addProperty("z", villager.getBlockZ());
@@ -95,7 +95,7 @@ public final class KurumiVillagerTradeBridge {
         for (Villager villager : mc.level.getEntitiesOfClass(Villager.class,
                 mc.player.getBoundingBox().inflate(32.0), entity -> entity.isAlive())) {
             String professionId = BuiltInRegistries.VILLAGER_PROFESSION
-                    .getKey(villager.getVillagerData().getProfession()).getPath().toLowerCase(java.util.Locale.ROOT);
+                    .getKey(villager.getVillagerData().profession().value()).getPath().toLowerCase(java.util.Locale.ROOT);
             if (!requestedProfession.isEmpty()
                     && !professionMatches(requestedProfession, professionId)) continue;
             double distance = mc.player.distanceToSqr(villager);
@@ -127,7 +127,7 @@ public final class KurumiVillagerTradeBridge {
         lastSucceeded = false;
         lastReport = "{\"success\":false,\"message\":\"正在前往目标村民\"}";
         String professionId = BuiltInRegistries.VILLAGER_PROFESSION
-                .getKey(selected.getVillagerData().getProfession()).toString();
+                .getKey(selected.getVillagerData().profession().value()).toString();
         String targetName = selected.hasCustomName() ? selected.getCustomName().getString() : "村民";
         KurumiWebMonitor.log("村民交易：目标=" + targetName + "，职业=" + professionId
                 + "，坐标=" + selected.blockPosition() + "，距离="
