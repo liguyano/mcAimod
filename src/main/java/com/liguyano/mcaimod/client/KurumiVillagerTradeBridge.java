@@ -95,11 +95,9 @@ public final class KurumiVillagerTradeBridge {
         var entity = mc.level.getEntity(selectedId);
         if (!(entity instanceof Villager selected) || !selected.isAlive())
             return new BaritoneBridge.Result(false, "指定 UUID 的村民当前不在已加载范围内，请重新扫描");
-        if (mc.player.containerMenu instanceof MerchantMenu menu) {
-            BaritoneBridge.Result result = readOffers(menu);
-            lastSucceeded = result.success();
-            lastReport = result.message();
-            return result;
+        if (mc.player.containerMenu != mc.player.inventoryMenu) {
+            if (mc.player.containerMenu instanceof MerchantMenu) mc.player.closeContainer();
+            else return new BaritoneBridge.Result(false, "请先关闭当前容器，再查看指定村民交易");
         }
         targetId = selectedId;
         var move = BaritoneBridge.gotoCoordinates(
