@@ -180,6 +180,7 @@ public final class KurumiPseudoExecutor {
         awaitingContainerTransfer = false;
         sleepUntil = 0;
         awaitingExternal = false;
+        awaitingCraft = false;
         awaitingMenu = false;
         awaitingChestMenu = false;
         frames.clear();
