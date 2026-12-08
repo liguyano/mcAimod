@@ -978,7 +978,7 @@ public final class KurumiClientController {
             matched = true;
         }
         if (input.contains("村民") || input.contains("交易")) {
-            guide.append("\\n").append("村民交易（只读）：调用 villager_trade()。Kurumi 会寻找32格内最近的已加载村民，"
+            guide.append("\n").append("村民交易（只读）：调用 villager_trade()。Kurumi 会寻找32格内最近的已加载村民，"
                     + "自动寻路并打开交易菜单，读取每项交易的所需物品、数量、可获得物品、使用次数和是否缺货。"
                     + "本动作不会执行交易，不会消耗绿宝石或背包物品；交易界面保持打开供玩家查看。"
                     + "若找不到村民或菜单无法打开，报告实际失败原因，不要声称已查看。");
