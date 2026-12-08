@@ -49,6 +49,10 @@ public final class KurumiVillagerTradeBridge {
     private static int skippedOutOfStock;
     private static int inspectedVillagers;
     private static String lastSkipReason = "";
+    private static String selectedVillagerProfession = "";
+    private static String selectedVillagerPosition = "";
+    private static String selectedVillagerUuid = "";
+    private static String completedTradeDescription = "";
 
     private KurumiVillagerTradeBridge() {}
 
@@ -78,6 +82,10 @@ public final class KurumiVillagerTradeBridge {
         candidateIndex = 0;
         candidates.clear();
         selectedOfferIndex = -1;
+        selectedVillagerProfession = "";
+        selectedVillagerPosition = "";
+        selectedVillagerUuid = "";
+        completedTradeDescription = "";
     }
 
     /** Return nearby villagers with stable UUIDs and identity information. */
@@ -198,7 +206,9 @@ public final class KurumiVillagerTradeBridge {
         List<Villager> villagers = mc.level.getEntitiesOfClass(Villager.class,
                 mc.player.getBoundingBox().inflate(32.0), entity -> entity.isAlive());
         villagers.sort(Comparator.comparingDouble((Villager villager) -> mc.player.distanceToSqr(villager)));
-        for (Villager villager : villagers) candidates.add(villager.getUUID());
+        for (Villager villager : villagers)
+            if (mc.player.distanceToSqr(villager) <= 32.0 * 32.0)
+                candidates.add(villager.getUUID());
         if (candidates.isEmpty()) {
             resetTask();
             return new BaritoneBridge.Result(false, "32格范围内没有已加载的村民");
@@ -225,6 +235,10 @@ public final class KurumiVillagerTradeBridge {
             var entity = mc.level == null ? null : mc.level.getEntity(nextId);
             if (!(entity instanceof Villager villager) || !villager.isAlive()) continue;
             targetId = nextId;
+            selectedVillagerUuid = villager.getUUID().toString();
+            selectedVillagerProfession = BuiltInRegistries.VILLAGER_PROFESSION
+                    .getKey(villager.getVillagerData().profession().value()).toString();
+            selectedVillagerPosition = villager.blockPosition().toShortString();
             var move = BaritoneBridge.gotoCoordinates(villager.getBlockX(), villager.getBlockY(), villager.getBlockZ());
             if (!move.success()) {
                 lastSkipReason = "无法前往村民 " + villager.blockPosition() + "：" + move.message();
@@ -386,9 +400,11 @@ public final class KurumiVillagerTradeBridge {
         mc.getConnection().send(new ServerboundSelectTradePacket(offerIndex));
         phase = Phase.WAITING_FOR_RESULT;
         phaseStarted = System.currentTimeMillis();
+        completedTradeDescription = stackLabel(offer.getResult()) + "；成本="
+                + stackLabel(offer.getCostA())
+                + (offer.getCostB().isEmpty() ? "" : " + " + stackLabel(offer.getCostB()));
         KurumiWebMonitor.log("自动交易：选择第 " + (offerIndex + 1) + " 项报价，"
-                + stackLabel(offer.getResult()) + "，成本=" + stackLabel(offer.getCostA())
-                + (offer.getCostB().isEmpty() ? "" : " + " + stackLabel(offer.getCostB())));
+                + completedTradeDescription);
     }
 
     private static boolean hasRequiredItems(Minecraft mc, MerchantOffer offer) {
@@ -511,6 +527,10 @@ public final class KurumiVillagerTradeBridge {
         report.addProperty("requested_count", requestedCount);
         report.addProperty("obtained_count", obtainedCount);
         report.addProperty("villagers_inspected", inspectedVillagers);
+        if (!selectedVillagerUuid.isBlank()) report.addProperty("trader_uuid", selectedVillagerUuid);
+        if (!selectedVillagerProfession.isBlank()) report.addProperty("trader_profession", selectedVillagerProfession);
+        if (!selectedVillagerPosition.isBlank()) report.addProperty("trader_position", selectedVillagerPosition);
+        if (!completedTradeDescription.isBlank()) report.addProperty("trade", completedTradeDescription);
         report.addProperty("villagers_total", candidates.size());
         report.addProperty("skipped_no_funds", skippedNoFunds);
         report.addProperty("skipped_out_of_stock", skippedOutOfStock);
