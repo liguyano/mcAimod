@@ -250,6 +250,8 @@ public final class BaritoneBridge {
 
     /** Temporarily disable Baritone block placement (including scaffold-style bridging). */
     private static Result setPlacePolicy(boolean navigation) {
+        if (!navigation && previousAllowPlace == null)
+            return new Result(true, "没有需要恢复的 Baritone 放置方块设置");
         try {
             Class<?> api = Class.forName("baritone.api.BaritoneAPI");
             Object settings = api.getMethod("getSettings").invoke(null);
