@@ -27,9 +27,11 @@ This repository also contains a separate `/ai` game-aware chat interface. The cl
 
 These are **capabilities and intended workflows**, not promises of reliable end-to-end completion on every world or server.
 
-### Villager trade inspection (read-only)
+### Villager trade inspection and automatic purchasing
 
-Use `villager_trade("librarian")` to navigate to the nearest loaded librarian within 32 blocks, or pass another profession ID/name such as `farmer`, `minecraft:weaponsmith`, or `图书管理员`. Calling `villager_trade()` with no argument selects the nearest loaded villager regardless of profession. The action opens the merchant menu and reports each offer's current and base costs, result item, use count, and stock status. It is read-only: it does not select an offer, trade, or consume emeralds/items. If the requested profession is not nearby, it reports that no match was found rather than silently choosing another profession.
+Use `villager_trade("librarian")` to inspect the nearest loaded librarian within 32 blocks, or pass another profession ID/name. Calling `villager_trade()` inspects the nearest loaded villager regardless of profession. This action is read-only and never purchases.
+
+Use `trade_for("minecraft:diamond")` to search loaded villagers within 32 blocks from nearest to farthest, inspect each merchant's offers, and automatically purchase only when the offer result matches the requested item, the offer is in stock, the player has enough exact input items, and inventory space is available. An optional second argument sets the desired output count from 1 to 64; omitted quantity defaults to one. The search continues to the next villager when no matching affordable offer is available. It reports how many villagers were inspected and how many target items were obtained. The item argument accepts a registry ID or a localized item display name.
 
 ### Autonomous survival reactions (experimental)
 
