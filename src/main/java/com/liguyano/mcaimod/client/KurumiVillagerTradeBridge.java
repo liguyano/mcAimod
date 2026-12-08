@@ -125,7 +125,7 @@ public final class KurumiVillagerTradeBridge {
         phase = Phase.NAVIGATING;
         phaseStarted = System.currentTimeMillis();
         lastSucceeded = false;
-        lastReport = "{\\"success\\":false,\\"message\\":\\"正在前往目标村民\\"}";
+        lastReport = "{\"success\":false,\"message\":\"正在前往目标村民\"}";
         String professionId = BuiltInRegistries.VILLAGER_PROFESSION
                 .getKey(selected.getVillagerData().getProfession()).toString();
         String targetName = selected.hasCustomName() ? selected.getCustomName().getString() : "村民";
