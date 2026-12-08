@@ -23,13 +23,13 @@ This repository also contains a separate `/ai` game-aware chat interface. The cl
 - Locate nearby entities or a corpse, interact with the target, and recover items from an accessible container.
 - Inspect a chest or crafting interface before choosing what to take or put in each slot.
 - Start and monitor automatic fishing, stopping on certain safety or resource conditions.
-- React to hunger and damage with experimental survival behavior, including interrupting a task and attempting to flee.
+- React to hunger, nearby hostile mobs, and damage with experimental survival behavior, including interrupting a task and fleeing before taking damage.
 
 These are **capabilities and intended workflows**, not promises of reliable end-to-end completion on every world or server.
 
 ### Autonomous survival reactions (experimental)
 
-When enabled, Kurumi can monitor hunger and react to damage. The current Java implementation can interrupt an ongoing task, attempt to eat, and use bounded Baritone movement to move away from danger or toward a nearby player. It can then ask the model whether the interrupted task should resume. Fleeing does not guarantee safety, and autonomous combat or survival decisions should be tested in a disposable world first.
+When automatic actions are enabled, Kurumi can monitor hunger, scan loaded nearby entities for hostile mobs, and react to health loss. A hostile mob within 10 blocks triggers a local, model-free flee response: Kurumi interrupts its current task and uses Baritone to move away from the nearest threat. It keeps retreating until no loaded hostile mob is detected within 16 blocks, then may ask the model whether the interrupted task should resume. This is an escape-first policy; it does not attempt to fight. Fleeing does not guarantee safety, and autonomous survival behavior should be tested in a disposable world first.
 
 ### Multi-stage reasoning with `observe()`
 
