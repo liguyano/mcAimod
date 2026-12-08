@@ -16,7 +16,7 @@ import java.util.UUID;
 import java.util.Comparator;
 import java.util.List;
 
-/** Walk to the nearest villager, open its trade screen, and report offers without trading. */
+/** Identify nearby villagers by UUID, then inspect only the explicitly selected villager. */
 public final class KurumiVillagerTradeBridge {
     private enum Phase { IDLE, NAVIGATING, WAITING_FOR_MENU }
     private static Phase phase = Phase.IDLE;
@@ -61,9 +61,10 @@ public final class KurumiVillagerTradeBridge {
             entry.addProperty("uuid", villager.getUUID().toString());
             entry.addProperty("name", villager.hasCustomName()
                     ? villager.getCustomName().getString() : "村民");
-            entry.addProperty("profession_id", BuiltInRegistries.VILLAGER_PROFESSION
-                    .getKey(villager.getVillagerData().getProfession()).toString());
-            entry.addProperty("profession", villager.getVillagerData().getProfession().toString());
+            String professionId = BuiltInRegistries.VILLAGER_PROFESSION
+                    .getKey(villager.getVillagerData().getProfession()).toString();
+            entry.addProperty("profession_id", professionId);
+            entry.addProperty("profession", professionId);
             entry.addProperty("level", villager.getVillagerData().getLevel());
             entry.addProperty("x", villager.getBlockX());
             entry.addProperty("y", villager.getBlockY());
