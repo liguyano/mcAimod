@@ -27,6 +27,10 @@ This repository also contains a separate `/ai` game-aware chat interface. The cl
 
 These are **capabilities and intended workflows**, not promises of reliable end-to-end completion on every world or server.
 
+### Villager trade inspection (read-only)
+
+Kurumi can use `villager_trade()` to find the nearest loaded villager within 32 blocks, navigate to it, open the merchant menu, and report each offer's current and base costs, result item, use count, and stock status. The menu remains open for the player to inspect. This action is read-only: it does not select an offer, trade, or consume emeralds/items.
+
 ### Autonomous survival reactions (experimental)
 
 When automatic actions are enabled, Kurumi can monitor hunger, scan loaded nearby entities for hostile mobs, and react to health loss. A hostile mob within 10 blocks triggers a local, model-free flee response: Kurumi interrupts its current task and uses Baritone to move away from the nearest threat. It keeps retreating until no loaded hostile mob is detected within 16 blocks, then may ask the model whether the interrupted task should resume. This is an escape-first policy; it does not attempt to fight. Fleeing does not guarantee safety, and autonomous survival behavior should be tested in a disposable world first.
