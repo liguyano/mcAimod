@@ -892,8 +892,10 @@ public final class KurumiPseudoExecutor {
                             observe("附近村民身份列表", outcome.message());
                         }
                     } else if ("villager_trade".equals(name)) {
-                        requireArgumentCount(name, args, 1);
-                        outcome = KurumiVillagerTradeBridge.start(KurumiExpressions.text(args.get(0)));
+                        if (args.size() > 1)
+                            throw new IllegalArgumentException("villager_trade 最多接受一个职业参数；不填则选择最近村民");
+                        String profession = args.isEmpty() ? "" : KurumiExpressions.text(args.get(0));
+                        outcome = KurumiVillagerTradeBridge.start(profession);
                         if (outcome.success() && KurumiVillagerTradeBridge.busy()) {
                             awaitingVillagerTrade = true;
                             awaitingExternal = true;
