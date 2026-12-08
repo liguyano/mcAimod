@@ -918,6 +918,18 @@ public final class KurumiPseudoExecutor {
                             lastResultSuccess = KurumiVillagerTradeBridge.lastSucceeded();
                             observe("自动村民交易结果", KurumiVillagerTradeBridge.lastReport());
                         }
+                    } else if ("sell_all".equals(name)) {
+                        requireArgumentCount(name, args, 1);
+                        String itemQuery = KurumiExpressions.text(args.get(0));
+                        outcome = KurumiVillagerTradeBridge.sellAll(itemQuery);
+                        if (outcome.success() && KurumiVillagerTradeBridge.busy()) {
+                            awaitingVillagerTrade = true;
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        } else if (outcome.success()) {
+                            lastResultSuccess = KurumiVillagerTradeBridge.lastSucceeded();
+                            observe("村民自动出售结果", KurumiVillagerTradeBridge.lastReport());
+                        }
                     } else if ("put_item".equals(name) || "take_item".equals(name)) {
                         if ("put_item".equals(name)) {
                             if (args.size() != 2 && args.size() != 3)
