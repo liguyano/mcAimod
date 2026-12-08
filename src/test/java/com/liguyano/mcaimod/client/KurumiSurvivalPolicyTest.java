@@ -22,6 +22,20 @@ class KurumiSurvivalPolicyTest {
         assertFalse(KurumiSurvivalPolicy.needsFood(10, true, true));
     }
 
+    @Test void fleesBeforeTakingDamageWhenHostileApproaches() {
+        assertTrue(KurumiSurvivalPolicy.shouldFleeFromThreat(10 * 10));
+        assertTrue(KurumiSurvivalPolicy.shouldFleeFromThreat(4 * 4));
+        assertFalse(KurumiSurvivalPolicy.shouldFleeFromThreat(10.1 * 10.1));
+    }
+
+    @Test void keepsFleeingUntilNoHostileRemainsInClearRadius() {
+        assertTrue(KurumiSurvivalPolicy.shouldContinueFleeing(1));
+        assertTrue(KurumiSurvivalPolicy.shouldContinueFleeing(3));
+        assertFalse(KurumiSurvivalPolicy.shouldContinueFleeing(0));
+        assertEquals(10.0, KurumiSurvivalPolicy.PROACTIVE_FLEE_RADIUS);
+        assertEquals(16.0, KurumiSurvivalPolicy.FLEE_CLEAR_RADIUS);
+    }
+
     @Test void fleesAwayFromAttackerWithoutDividingByZero() {
         assertArrayEquals(new int[] {20, 0}, KurumiSurvivalPolicy.fleeTarget(0, 0, -1, 0));
         assertArrayEquals(new int[] {20, 0}, KurumiSurvivalPolicy.fleeTarget(0, 0, 0, 0));
