@@ -758,7 +758,7 @@ public final class KurumiClientController {
                         + "talk(\\\"文本\\\") 公屏发言。"
                         + "过来与跟随不可混淆，使用当前发言者真实玩家名。"
                         + "采集/物品：mine、farm、collect_and_store、pickup、pickup_all、pickup_item_all、"
-                         + "pickup(item_id,count)、pickup_all() 与 pickup_item_all(item_id) 的拾取寻路都必须禁止 Baritone allowPlace，绝不垫脚、搭桥或放置方块；批量拾取会对开始时48格扫描范围内的掉落物逐个调用 Baritone 寻路。任务持续检查掉落物是否消失、寻路是否结束；目标被拾取后自动切换下一个，全部处理完或无法接近时结束，并读取拾取报告后再自然回复主人。不要把已发送寻路命令当成拾取成功。"
+                         + "pickup(item_id,count)、pickup_all() 与 pickup_item_all(item_id) 的拾取寻路都必须禁止 Baritone allowPlace，绝不垫脚、搭桥或放置方块；pickup(item_id,count) 必须等背包确认增加到请求数量后才算完成；批量拾取会对开始时48格扫描范围内的掉落物逐个调用 Baritone 寻路。任务持续检查掉落物是否消失、寻路是否结束；目标被拾取后自动切换下一个，全部处理完或无法接近时结束，并读取拾取报告后再自然回复主人。不要把已发送寻路命令当成拾取成功。"
                         + "drop、drop_all、drop_item_all、chest_open、chest_take、chest_put、"
                         + "chest_take_all、chest_put_all、chest_put_item_all、"
                         + "craft_open、equip_armor、equip_main_hand、chain_on、chain_off。"
