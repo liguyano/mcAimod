@@ -413,14 +413,18 @@ public final class KurumiPseudoExecutor {
                 return;
             }
             awaitingExternal = false;
-            // The bridge may have stopped because of an error; without an explicit verified
-            // outcome we must not turn an accepted command into a completed=true result.
-            if (pendingActionVariable != null) {
+            if (KurumiAutoCraftBridge.status() != null
+                    && !KurumiAutoCraftBridge.status().equals("{\\"status\\":\\"idle\\"}")) {
+                String craftStatus = KurumiAutoCraftBridge.status();
+                observe("合成任务结果", craftStatus);
+                lastResultSuccess = KurumiAutoCraftBridge.lastSucceeded();
+                finishPendingAction(lastResultSuccess, craftStatus);
+            } else if (pendingActionVariable != null) {
                 assignActionResult(pendingActionVariable, true, false,
                         "异步操作已停止，最终效果需要重新查询确认");
                 pendingActionVariable = null;
             }
-            KurumiWebMonitor.log("异步操作已结束；结果可能仍需服务器确认");
+            KurumiWebMonitor.log("异步操作已结束；结果已记录，必要时由 AI 根据结果继续决策");
             return;
         }
         if (awaitingBed) {
@@ -469,8 +473,11 @@ public final class KurumiPseudoExecutor {
             boolean assigned = pendingActionVariable != null;
             finishPendingAction(lastResultSuccess, KurumiChestSearch.status());
             if (!lastResultSuccess && !assigned) {
-                say("箱子搜索或按记忆取物失败，请查看 Web 日志");
-                cancel();
+                // The structured result is handed back to the model so it can explain
+                // partial collection, missing quantity, or skipped chests naturally.
+                finishRun(true, "箱子任务已结束，结果已交还 AI");
+                running = false;
+                frames.clear();
             }
             return;
         }
@@ -756,7 +763,16 @@ public final class KurumiPseudoExecutor {
                     }
                     if (++actions > MAX_ACTIONS) throw new IllegalArgumentException("动作次数达到上限");
                     BaritoneBridge.Result outcome;
-                    if ("auto_swim_on".equals(name) || "auto_swim_off".equals(name)) {
+                    if ("craft".equals(name)) {
+                        requireArgumentCount(name, args, 2);
+                        String itemId = KurumiExpressions.text(args.get(0));
+                        int quantity = KurumiExpressions.integer(args.get(1));
+                        outcome = KurumiAutoCraftBridge.craft(itemId, quantity);
+                        if (outcome.success() && KurumiAutoCraftBridge.busy()) {
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        }
+                    } else if ("auto_swim_on".equals(name) || "auto_swim_off".equals(name)) {
                         requireArgumentCount(name, args, 0);
                         outcome = KurumiWaterSurvivalBridge.setEnabled("auto_swim_on".equals(name));
                     } else if ("auto_swim_status".equals(name)) {
@@ -974,6 +990,15 @@ public final class KurumiPseudoExecutor {
                                 externalStarted = System.currentTimeMillis();
                             }
                         }
+                    } else if ("take_from_nearby_chests".equals(name)) {
+                        requireArgumentCount(name, args, 5);
+                        outcome = KurumiChestSearch.takeNearby(
+                                KurumiExpressions.integer(args.get(0)),
+                                KurumiExpressions.integer(args.get(1)),
+                                KurumiExpressions.integer(args.get(2)),
+                                KurumiExpressions.text(args.get(3)),
+                                KurumiExpressions.integer(args.get(4)));
+                        if (outcome.success()) awaitingChestSearch = true;
                     } else if ("search_chests".equals(name)) {
                         if (args.size()!=1) throw new IllegalArgumentException("search_chests 需要一个物品ID");
                         outcome=KurumiChestSearch.search(KurumiExpressions.text(args.get(0)));
