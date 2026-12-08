@@ -272,17 +272,38 @@ public final class KurumiClientController {
         KurumiWaterSurvivalBridge.tick(enabled);
         KurumiSurvivalBridge.tick(enabled && autoFarmEnabled);
         if (fleeingUntil != 0) {
-            if (System.currentTimeMillis() < fleeingUntil) return;
+            long now = System.currentTimeMillis();
+            if (now < fleeingUntil) return;
+
+            // Do not stop at an arbitrary timer if hostiles are still nearby.
+            // Keep the same emergency episode (and preserve the interrupted task)
+            // until the clear radius is actually free of hostile mobs.
+            KurumiSurvivalBridge.ThreatPosition remaining =
+                    KurumiSurvivalBridge.nearestHostile(KurumiSurvivalPolicy.FLEE_CLEAR_RADIUS);
+            if (remaining != null) {
+                Minecraft mc = Minecraft.getInstance();
+                if (mc.player != null) {
+                    int[] target = KurumiSurvivalPolicy.fleeTarget(
+                            mc.player.getX(), mc.player.getZ(), remaining.x(), remaining.z());
+                    var movement = BaritoneBridge.gotoCoordinates(
+                            target[0], mc.player.blockPosition().getY(), target[1]);
+                    fleeingUntil = movement.success() ? now + 8_000 : now + 2_000;
+                    KurumiWebMonitor.log("逃跑检查：仍有敌对生物 " + remaining.name()
+                            + " 位于解除警戒范围内，继续撤离；" + movement.message());
+                    return;
+                }
+            }
+
             fleeingUntil = 0;
             BaritoneBridge.stop();
             Minecraft mc = Minecraft.getInstance();
-            if (mc.getConnection() != null) KurumiSpeech.say("ご主人さまっ！ 危ないところから離れましたっ。次はどうしましょう？");
+            if (mc.getConnection() != null) KurumiSpeech.say("ご主人さまっ！ 周囲の危険が遠ざかりましたっ。");
             SurvivalRecovery recovery = survivalRecovery;
             survivalRecovery = null;
             if (recovery != null && autoFarmEnabled && enabled) {
                 List<ChatMessage> messages = new ArrayList<>(recovery.conversation());
-                messages.add(new ChatMessage("user", "紧急生存中断：Kurumi 受到生物攻击，本地已立即取消原任务"
-                        + "并执行约20格逃离，无须重新执行已完成动作。当前是否安全尚未确认。"
+                messages.add(new ChatMessage("user", "紧急生存中断：Kurumi 检测到附近敌对生物或受到攻击，本地已立即取消原任务"
+                        + "并持续撤离，直到周围16格范围内没有已加载的敌对生物。"
                         + "请先观察环境和生命值，再决定能否恢复原任务：" + recovery.originalRequest()));
                 requestInFlight = true;
                 activeSender = recovery.sender();
