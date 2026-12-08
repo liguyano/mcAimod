@@ -138,7 +138,23 @@ public final class KurumiPseudoExecutor {
         com.google.gson.JsonObject result = new com.google.gson.JsonObject();
         result.addProperty("success", success);
         result.addProperty("completed", completed);
-        result.addProperty("message", message);
+        String userMessage = message == null ? "" : message;
+        try {
+            com.google.gson.JsonElement parsed = com.google.gson.JsonParser.parseString(userMessage);
+            if (parsed.isJsonObject()) {
+                com.google.gson.JsonObject data = parsed.getAsJsonObject();
+                result.add("data", data.deepCopy());
+                for (var entry : data.entrySet()) {
+                    if (!result.has(entry.getKey()))
+                        result.add(entry.getKey(), entry.getValue().deepCopy());
+                }
+                if (data.has("summary") && data.get("summary").isJsonPrimitive())
+                    userMessage = data.get("summary").getAsString();
+            }
+        } catch (com.google.gson.JsonParseException ignored) {
+            // Most actions return plain text; keep their original message unchanged.
+        }
+        result.addProperty("message", userMessage);
         variables.put(name, result);
         KurumiWebMonitor.log("动作结果 " + name + " = " + result);
         observe("动作结果 " + name, result.toString());
