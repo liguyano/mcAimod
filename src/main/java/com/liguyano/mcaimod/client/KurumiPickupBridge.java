@@ -32,6 +32,7 @@ public final class KurumiPickupBridge {
     private static final Map<String, Integer> initialDroppedCounts = new HashMap<>();
     private static final Map<String, Integer> initialInventoryCounts = new HashMap<>();
     private static int skippedCount;
+    private static int targetQuantity;
     private static String lastReport = "";
     private static boolean lastSucceeded;
 
@@ -54,12 +55,19 @@ public final class KurumiPickupBridge {
         pathEndedAt = 0;
         initialDroppedCounts.clear();
         initialInventoryCounts.clear();
+        targetQuantity = 0;
         if (wasActive) BaritoneBridge.stop();
     }
 
     public static BaritoneBridge.Result pickupAll(String itemId) {
+        return startPickup(itemId, 0);
+    }
+
+    private static BaritoneBridge.Result startPickup(String itemId, int quantity) {
         if (itemId != null && !itemId.matches("[a-z0-9_.-]+:[a-z0-9_./-]{1,128}"))
             return new BaritoneBridge.Result(false, "物品ID不合法");
+        if (quantity < 0 || quantity > 64)
+            return new BaritoneBridge.Result(false, "拾取数量必须为1至64，或使用批量拾取");
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null)
             return new BaritoneBridge.Result(false, "尚未进入游戏");
@@ -67,7 +75,14 @@ public final class KurumiPickupBridge {
         var found = nearby(mc, itemId);
         if (found.isEmpty())
             return new BaritoneBridge.Result(false, "附近48格内没有符合条件的掉落物");
+        int visible = found.stream().filter(entity -> itemId == null
+                        || itemId.equals(BuiltInRegistries.ITEM.getKey(entity.getItem().getItem()).toString()))
+                .mapToInt(entity -> entity.getItem().getCount()).sum();
+        if (quantity > 0 && visible < quantity)
+            return new BaritoneBridge.Result(false, "附近只看到 " + visible + " 个目标物品，少于请求的 " + quantity + " 个");
+
         activeFilter = itemId == null ? "*" : itemId;
+        targetQuantity = quantity;
         startedAt = System.currentTimeMillis();
         ticks = 0;
         lastTargetId = -1;
@@ -90,7 +105,9 @@ public final class KurumiPickupBridge {
         }
         for (String id : initialDroppedCounts.keySet())
             initialInventoryCounts.put(id, countInventoryItem(mc, id));
-        return new BaritoneBridge.Result(true, "开始逐个寻路拾取附近掉落物；已禁止放置方块，不会垫脚搭桥，最多执行120秒");
+        return new BaritoneBridge.Result(true, quantity > 0
+                ? "开始寻路拾取 " + itemId + "，目标数量 " + quantity + "；禁止垫脚放置方块"
+                : "开始逐个寻路拾取附近掉落物；已禁止放置方块，不会垫脚搭桥，最多执行120秒");
     }
 
     public static boolean hasNearby(String itemId) {
@@ -129,6 +146,11 @@ public final class KurumiPickupBridge {
         return count;
     }
 
+    private static int countPicked(Minecraft mc) {
+        int picked = countPicked(mc);
+        return picked;
+    }
+
     private static void finish(Minecraft mc, String message) {
         int picked = 0;
         for (var entry : initialDroppedCounts.entrySet()) {
@@ -158,6 +180,11 @@ public final class KurumiPickupBridge {
         long now = System.currentTimeMillis();
         if (now - startedAt >= PICKUP_LIMIT_MS) {
             finish(mc, "本轮拾取达到120秒安全时限，任务结束。");
+            return;
+        }
+        int pickedSoFar = countPicked(mc);
+        if (targetQuantity > 0 && pickedSoFar >= targetQuantity) {
+            finish(mc, "已达到指定拾取数量 " + targetQuantity + "，拾取完成。");
             return;
         }
         var targets = nearbyFromStart(mc, activeFilter).stream()
@@ -219,31 +246,9 @@ public final class KurumiPickupBridge {
     }
 
     public static BaritoneBridge.Result pickup(String itemId, int quantity) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null)
-            return new BaritoneBridge.Result(false, "尚未进入游戏");
-        if (itemId == null || !itemId.matches("[a-z0-9_.-]+:[a-z0-9_./-]{1,128}")
-                || quantity < 1 || quantity > 64)
-            return new BaritoneBridge.Result(false, "拾取物品名称或数量无效");
-        var matches = mc.level.getEntities(mc.player, mc.player.getBoundingBox().inflate(48),
-                entity -> entity instanceof ItemEntity).stream()
-                .map(entity -> (ItemEntity) entity)
-                .filter(entity -> !entity.getItem().isEmpty()
-                        && itemId.equals(BuiltInRegistries.ITEM.getKey(entity.getItem().getItem()).toString()))
-                .sorted(Comparator.comparingDouble(entity -> entity.distanceToSqr(mc.player)))
-                .toList();
-        if (matches.isEmpty())
-            return new BaritoneBridge.Result(false, "附近48格内没有发现掉落的 " + itemId);
-        int visible = matches.stream().mapToInt(entity -> entity.getItem().getCount()).sum();
-        if (visible < quantity)
-            return new BaritoneBridge.Result(false, "附近只看到 " + visible + " 个 " + itemId + "，少于请求的 " + quantity + " 个");
-        ItemEntity target = matches.get(0);
-        BaritoneBridge.Result result = BaritoneBridge.gotoCoordinatesNoPlace(target.getBlockX(),
-                target.getBlockY(), target.getBlockZ());
-        if (!result.success()) return result;
-        return new BaritoneBridge.Result(true, "正在前往最近的 " + itemId
-                + " 掉落位置（" + target.getBlockX() + ", " + target.getBlockY() + ", "
-                + target.getBlockZ() + "）；尚未确认拾取完成");
+        if (quantity < 1 || quantity > 64)
+            return new BaritoneBridge.Result(false, "拾取数量必须为1至64");
+        return startPickup(itemId, quantity);
     }
     private KurumiPickupBridge() {}
 }
