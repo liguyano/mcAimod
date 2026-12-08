@@ -64,10 +64,22 @@ public final class KurumiClientController {
                 || KurumiFishingBridge.busy() || KurumiLongTaskBridge.busy();
     }
 
+    /** True while the emergency flee episode is active, including its final tick. */
+    static boolean isFleeing() { return fleeingUntil != 0; }
+
     /** Called synchronously by the local damage watcher; never waits for a model response. */
     static void onSurvivalAttack(double attackerX, double attackerZ) {
+        beginSurvivalFlee(attackerX, attackerZ, "受到攻击");
+    }
+
+    /** Called by the local hostile-mob scanner before Kurumi has taken damage. */
+    static void onSurvivalThreat(double threatX, double threatZ, String threatName) {
+        beginSurvivalFlee(threatX, threatZ, "发现靠近的敌对生物 " + threatName);
+    }
+
+    private static void beginSurvivalFlee(double threatX, double threatZ, String reason) {
         long now = System.currentTimeMillis();
-        if (now - lastSurvivalAttack < 8_000) return;
+        if (now - lastSurvivalAttack < 8_000 || fleeingUntil != 0) return;
         lastSurvivalAttack = now;
         AwaitedStage stage = awaitedStage;
         QuickStage quick = quickStage;
@@ -80,7 +92,7 @@ public final class KurumiClientController {
             original = quick.skill().title();
             sender = quick.sender();
             conversation.add(new ChatMessage("user", "原快捷技能：" + quick.skill().title()
-                    + "\n技能代码：\n" + quick.skill().code()));
+                    + "\\n技能代码：\\n" + quick.skill().code()));
         }
         if (profile == null && sender != null) {
             try { profile = ModelProfiles.load(FMLPaths.CONFIGDIR.get()
@@ -93,28 +105,19 @@ public final class KurumiClientController {
         KurumiSurvivalBridge.reset();
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
-        List<KurumiSurvivalPolicy.NearbyPlayer> players = new ArrayList<>();
-        for (var other : mc.level.players()) {
-            if (other.getUUID().equals(mc.player.getUUID()) || !other.isAlive()) continue;
-            // Never seek help from the player who just attacked Kurumi.
-            boolean isAttacker = Math.hypot(other.getX() - attackerX, other.getZ() - attackerZ) < 1.5;
-            players.add(new KurumiSurvivalPolicy.NearbyPlayer(
-                    other.getGameProfile().name(), other.getX(), other.getZ(), isAttacker));
-        }
-        var ally = KurumiSurvivalPolicy.selectAlly(mc.player.getX(), mc.player.getZ(), players);
-        int[] target = ally == null
-                ? KurumiSurvivalPolicy.fleeTarget(mc.player.getX(), mc.player.getZ(), attackerX, attackerZ)
-                : KurumiSurvivalPolicy.towardAlly(mc.player.getX(), mc.player.getZ(), ally);
-        var movement = BaritoneBridge.gotoCoordinates(target[0], mc.player.blockPosition().getY(), target[1]);
-        String direction = ally == null ? "远离攻击者" : "向玩家 " + ally.name() + " 靠近";
-        KurumiWebMonitor.log("受到攻击，紧急逃离（" + direction + "）：" + movement.message());
+
+        // Strategy A: never engage or run toward an ally; move directly away from the threat.
+        int[] target = KurumiSurvivalPolicy.fleeTarget(
+                mc.player.getX(), mc.player.getZ(), threatX, threatZ);
+        var movement = BaritoneBridge.gotoCoordinates(
+                target[0], mc.player.blockPosition().getY(), target[1]);
+        KurumiWebMonitor.log("生存紧急中断：" + reason + "；优先逃跑，" + movement.message());
         if (mc.getConnection() != null) KurumiSpeech.say(!movement.success()
-                ? "ご主人さまっ、攻撃されちゃいました！ お仕事は止めたけど、逃げ道が見つかりませんっ！"
-                : ally != null ? ally.name() + "さん、助けてくださいっ！ なにかに襲われています〜！"
-                : "ご主人さま〜！ 襲われちゃったので、まず逃げますねっ！", "fear");
+                ? "ご主人さまっ、危険を見つけました！ 逃げ道を探していますっ！"
+                : "ご主人さまっ、近くに危険なモンスターがいます！ 先に離れますねっ！", "fear");
         survivalRecovery = hadTask && profile != null && sender != null
                 ? new SurvivalRecovery(profile, conversation, sender, original, now, step) : null;
-        fleeingUntil = movement.success() ? now + 12_000 : now;
+        fleeingUntil = movement.success() ? now + 12_000 : now + 2_000;
     }
 
     private static boolean containsPlayerAttack(List<KurumiTaskPlanner.Statement> statements) {
