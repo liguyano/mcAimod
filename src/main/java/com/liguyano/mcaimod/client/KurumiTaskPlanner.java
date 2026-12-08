@@ -31,7 +31,7 @@ public final class KurumiTaskPlanner {
                 "pickup_all", "pickup_item_all", "chest_take", "chest_put",
                 "chest_put_item_all", "collect_and_store", "farm", "chain_on", "chain_off",
                 "fish", "stop_fishing", "come", "follow", "mine", "attack", "attack_mob",
-                "attack_player", "chest_target", "close_container", "auto_swim_on", "auto_swim_off", "auto_swim_status", "villager_trade").contains(method);
+                "attack_player", "chest_target", "close_container", "auto_swim_on", "auto_swim_off", "auto_swim_status", "scan_villagers", "villager_trade").contains(method);
     }
     private static final List<String> SUPPORTED = List.of(
             "EQUIP_MAIN_HAND", "EQUIP_ARMOR", "GOTO", "CHEST_TAKE", "CHEST_PUT",
