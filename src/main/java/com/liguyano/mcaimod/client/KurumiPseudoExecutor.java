@@ -99,6 +99,7 @@ public final class KurumiPseudoExecutor {
     private static boolean awaitingItemUse;
     private static boolean awaitingContainerTransfer;
     private static boolean awaitingExternal;
+    private static boolean awaitingCraft;
     private static boolean awaitingMenu;
     private static boolean awaitingChestMenu;
     private static long menuStarted;
@@ -413,8 +414,8 @@ public final class KurumiPseudoExecutor {
                 return;
             }
             awaitingExternal = false;
-            if (KurumiAutoCraftBridge.status() != null
-                    && !KurumiAutoCraftBridge.status().equals("{\\"status\\":\\"idle\\"}")) {
+            if (awaitingCraft) {
+                awaitingCraft = false;
                 String craftStatus = KurumiAutoCraftBridge.status();
                 observe("合成任务结果", craftStatus);
                 lastResultSuccess = KurumiAutoCraftBridge.lastSucceeded();
@@ -770,6 +771,7 @@ public final class KurumiPseudoExecutor {
                         outcome = KurumiAutoCraftBridge.craft(itemId, quantity);
                         if (outcome.success() && KurumiAutoCraftBridge.busy()) {
                             awaitingExternal = true;
+                            awaitingCraft = true;
                             externalStarted = System.currentTimeMillis();
                         }
                     } else if ("auto_swim_on".equals(name) || "auto_swim_off".equals(name)) {
