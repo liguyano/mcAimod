@@ -408,7 +408,7 @@ public final class KurumiPseudoExecutor {
             return;
         }
         if (awaitingExternal) {
-            if (KurumiLongTaskBridge.busy() || KurumiAutoCraftBridge.busy()
+            if (KurumiVillagerTradeBridge.busy() || KurumiLongTaskBridge.busy() || KurumiAutoCraftBridge.busy()
                     || KurumiTakeAllBridge.busy()
                     || KurumiChestBridge.busy() || KurumiPickupBridge.busy()) {
                 if (System.currentTimeMillis() - externalStarted > (KurumiLongTaskBridge.busy() ? 300000L : 90000L)) {
