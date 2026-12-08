@@ -236,7 +236,7 @@ public final class KurumiPickupBridge {
         if (visible < quantity)
             return new BaritoneBridge.Result(false, "附近只看到 " + visible + " 个 " + itemId + "，少于请求的 " + quantity + " 个");
         ItemEntity target = matches.get(0);
-        BaritoneBridge.Result result = BaritoneBridge.gotoCoordinates(target.getBlockX(),
+        BaritoneBridge.Result result = BaritoneBridge.gotoCoordinatesNoPlace(target.getBlockX(),
                 target.getBlockY(), target.getBlockZ());
         if (!result.success()) return result;
         return new BaritoneBridge.Result(true, "正在前往最近的 " + itemId
