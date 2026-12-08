@@ -809,6 +809,8 @@ public final class KurumiClientController {
                         + "get_remembered_block_at(i)、i = i + 1 遍历；记忆不等于方块仍然存在。"
                         + "取物：take_from_memory(\\\"chest_1\\\",\\\"minecraft:diamond\\\",4)，"
                         + "会回到记忆的指定箱子并读取服务器同步菜单，不会误取最近的其他箱子。"
+                        + "批量区域取物优先使用 take_from_nearby_chests(x,y,z,item_id,quantity)：以给定坐标为中心，在水平24格、垂直6格的已加载区域内按距离逐个检查最多24个普通箱子，只取所需数量；任务完成后结构化结果会交还给你，包含实际获得数量、缺少数量和跳过的箱子。"
+                        + "制作普通工作台物品优先使用 craft(item_id,quantity)：本地查询服务器同步配方并检查背包；材料不足时返回具体缺料数据，不会自动从箱子取物；材料充足时自动寻找附近工作台、寻路、打开并制作，最后验证产物。不要逐格手动操作工作台来完成普通配方。"
                         + "搜索和取出是独立操作，不要假定已找到物品。"
                         + "危险的全部丢弃/全部取放及玩家攻击仅在主人明确要求时执行；不要攻击主人。"
                         + "farm 参数4至32只表示命令请求，启动成功不代表收获完成。"));
@@ -947,7 +949,7 @@ public final class KurumiClientController {
             matched = true;
         }
         if (input.contains("箱") || input.contains("仓库") || input.contains("容器") || input.contains("背包") || input.contains("拿取") || input.contains("取出") || input.contains("放入") || input.contains("物品") || input.contains("存放")) {
-            guide.append("\n").append("容器：chest_target(x,y,z) 锁定箱子，close_container() 关闭菜单。chest_put_item_all(item_id) 放入指定物品。take_all_items() 从当前菜单取所有可取物品。inspect_container()/inspect_slot(i) 检查槽位。put_item(item_id,n,\"input\"/\"fuel\"/\"auto\"/\"grid_1\") 放入，take_item(item_id,n) 取出，需确认服务器同步。");
+            guide.append("\n").append("容器：chest_target(x,y,z) 锁定箱子，close_container() 关闭菜单。chest_put_item_all(item_id) 放入指定物品。take_all_items() 从当前菜单取所有可取物品。inspect_container()/inspect_slot(i) 检查槽位。put_item(item_id,n,\"input\"/\"fuel\"/\"auto\"/\"grid_1\") 放入，take_item(item_id,n) 取出，需确认服务器同步。需要从一个区域累计取物时，调用 take_from_nearby_chests(x,y,z,item_id,quantity)，以给定坐标为中心逐个检查附近已加载箱子，只取指定数量；完成后读取结构化结果并自行向玩家解释。");
             matched = true;
         }
         if (input.contains("砍") || input.contains("挖") || input.contains("采") || input.contains("农") || input.contains("树") || input.contains("原木") || input.contains("矿") || input.contains("连锁") || input.contains("拾取") || input.contains("收集")) {
@@ -955,7 +957,7 @@ public final class KurumiClientController {
             matched = true;
         }
         if (input.contains("合成") || input.contains("制作") || input.contains("酿造") || input.contains("工作台") || input.contains("熔炉") || input.contains("烧") || input.contains("配方")) {
-            guide.append("\n").append("合成：get_crafting_recipe(item_id) 查看配方，craft_open() 或 interact(\"minecraft:crafting_table\") 打开工作台。inspect_container() 核实菜单；put_item(item_id,n,\"grid_1\") 放入，take_item(item_id,n) 取产物。熔炉槽 input/fuel，工作台槽 grid_1 至 grid_9/auto；success 只表示受理，应核验产物。");
+            guide.append("\n").append("合成：普通工作台配方优先调用 craft(item_id,quantity)。它先查询服务器同步配方并检查玩家背包；材料不足时返回结构化缺料结果，由你自然语言告知玩家，不要写死 talk 文案，也不要自动从箱子取料；材料充足时自动寻找工作台、寻路、打开、合成并验证。get_crafting_recipe(item_id) 仅用于查询；craft_open()/put_item()/take_item() 留给特殊手动流程。");
             matched = true;
         }
         if (input.contains("走") || input.contains("来") || input.contains("跟") || input.contains("移动") || input.contains("寻路") || input.contains("回家") || input.contains("睡觉") || input.contains("床") || input.contains("视角") || input.contains("去")) {
