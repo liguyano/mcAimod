@@ -884,9 +884,16 @@ public final class KurumiPseudoExecutor {
                                     : KurumiEquipBridge.mainHand(id);
                             if (outcome.success() && "use_item".equals(name)) awaitingItemUse = true;
                         }
-                    } else if ("villager_trade".equals(name)) {
+                    } else if ("scan_villagers".equals(name)) {
                         requireArgumentCount(name, args, 0);
-                        outcome = KurumiVillagerTradeBridge.start();
+                        outcome = KurumiVillagerTradeBridge.scanNearby();
+                        if (outcome.success()) {
+                            lastResultSuccess = true;
+                            observe("附近村民身份列表", outcome.message());
+                        }
+                    } else if ("villager_trade".equals(name)) {
+                        requireArgumentCount(name, args, 1);
+                        outcome = KurumiVillagerTradeBridge.start(KurumiExpressions.text(args.get(0)));
                         if (outcome.success() && KurumiVillagerTradeBridge.busy()) {
                             awaitingVillagerTrade = true;
                             awaitingExternal = true;
