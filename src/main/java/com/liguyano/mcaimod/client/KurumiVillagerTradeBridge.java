@@ -13,6 +13,8 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.UUID;
+import java.util.Comparator;
+import java.util.List;
 
 /** Walk to the nearest villager, open its trade screen, and report offers without trading. */
 public final class KurumiVillagerTradeBridge {
@@ -39,44 +41,81 @@ public final class KurumiVillagerTradeBridge {
         targetId = null;
     }
 
-    public static BaritoneBridge.Result start() {
+    /** Return nearby villagers with stable UUIDs so the model can ask the player which one to inspect. */
+    public static BaritoneBridge.Result scanNearby() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null)
+            return new BaritoneBridge.Result(false, "尚未进入游戏");
+        List<Villager> villagers = mc.level.getEntitiesOfClass(Villager.class,
+                mc.player.getBoundingBox().inflate(32.0), entity -> entity.isAlive());
+        villagers.sort(Comparator.comparingDouble(mc.player::distanceToSqr));
+        JsonObject report = new JsonObject();
+        report.addProperty("success", true);
+        report.addProperty("scan_radius", 32);
+        report.addProperty("villager_count", villagers.size());
+        JsonArray entries = new JsonArray();
+        for (int i = 0; i < villagers.size(); i++) {
+            Villager villager = villagers.get(i);
+            JsonObject entry = new JsonObject();
+            entry.addProperty("index", i + 1);
+            entry.addProperty("uuid", villager.getUUID().toString());
+            entry.addProperty("name", villager.hasCustomName()
+                    ? villager.getCustomName().getString() : "村民");
+            entry.addProperty("profession_id", BuiltInRegistries.VILLAGER_PROFESSION
+                    .getKey(villager.getVillagerData().getProfession()).toString());
+            entry.addProperty("profession", villager.getVillagerData().getProfession().toString());
+            entry.addProperty("level", villager.getVillagerData().getLevel());
+            entry.addProperty("x", villager.getBlockX());
+            entry.addProperty("y", villager.getBlockY());
+            entry.addProperty("z", villager.getBlockZ());
+            entry.addProperty("distance", Math.round(mc.player.distanceTo(villager) * 10.0) / 10.0);
+            entries.add(entry);
+        }
+        report.add("villagers", entries);
+        report.addProperty("note", "UUID 是本次世界中识别村民的唯一标识；先让玩家确认目标，再使用该 UUID 查看交易");
+        String json = report.toString();
+        KurumiWebMonitor.log("村民扫描：" + villagers.size() + " 位，已返回职业、坐标和 UUID");
+        return new BaritoneBridge.Result(true, json);
+    }
+
+    /** Navigate to exactly the villager selected by UUID; never silently choose the nearest one. */
+    public static BaritoneBridge.Result start(String villagerUuid) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null || mc.gameMode == null)
             return new BaritoneBridge.Result(false, "尚未进入游戏");
         if (busy()) return new BaritoneBridge.Result(false, "正在查看另一位村民的交易");
+        if (villagerUuid == null || villagerUuid.isBlank())
+            return new BaritoneBridge.Result(false, "必须提供村民 UUID；请先调用 scan_villagers()");
+        final UUID selectedId;
+        try {
+            selectedId = UUID.fromString(villagerUuid);
+        } catch (IllegalArgumentException ex) {
+            return new BaritoneBridge.Result(false, "村民 UUID 格式无效，请重新扫描");
+        }
+        var entity = mc.level.getEntity(selectedId);
+        if (!(entity instanceof Villager selected) || !selected.isAlive())
+            return new BaritoneBridge.Result(false, "指定 UUID 的村民当前不在已加载范围内，请重新扫描");
         if (mc.player.containerMenu instanceof MerchantMenu menu) {
             BaritoneBridge.Result result = readOffers(menu);
             lastSucceeded = result.success();
             lastReport = result.message();
             return result;
         }
-
-        Villager nearest = null;
-        double best = 32.0 * 32.0;
-        for (Villager villager : mc.level.getEntitiesOfClass(Villager.class,
-                mc.player.getBoundingBox().inflate(32.0), entity -> entity.isAlive())) {
-            double distance = mc.player.distanceToSqr(villager);
-            if (distance < best) {
-                best = distance;
-                nearest = villager;
-            }
-        }
-        if (nearest == null)
-            return new BaritoneBridge.Result(false, "32格范围内没有已加载的村民");
-        targetId = nearest.getUUID();
+        targetId = selectedId;
         var move = BaritoneBridge.gotoCoordinates(
-                nearest.getBlockX(), nearest.getBlockY(), nearest.getBlockZ());
+                selected.getBlockX(), selected.getBlockY(), selected.getBlockZ());
         if (!move.success()) {
             targetId = null;
-            return new BaritoneBridge.Result(false, "无法前往村民位置：" + move.message());
+            return new BaritoneBridge.Result(false, "无法前往指定村民：" + move.message());
         }
         phase = Phase.NAVIGATING;
         phaseStarted = System.currentTimeMillis();
         lastSucceeded = false;
-        lastReport = "{\"success\":false,\"message\":\"正在前往村民\"}";
-        KurumiWebMonitor.log("村民交易：正在前往 " + nearest.getName().getString()
-                + "，距离约 " + String.format(java.util.Locale.ROOT, "%.1f", Math.sqrt(best)) + " 格");
-        return new BaritoneBridge.Result(true, "已开始前往最近的村民，等待到达后打开交易界面");
+        lastReport = "{\\"success\\":false,\\"message\\":\\"正在前往指定村民\\"}";
+        KurumiWebMonitor.log("村民交易：按 UUID 前往 "
+                + (selected.hasCustomName() ? selected.getCustomName().getString() : "村民")
+                + "（" + selected.getVillagerData().getProfession() + "），UUID=" + selectedId);
+        return new BaritoneBridge.Result(true, "已锁定指定村民并开始前往，UUID=" + selectedId);
     }
 
     private static void tick(ClientTickEvent.Post event) {
