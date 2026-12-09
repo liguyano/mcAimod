@@ -83,8 +83,8 @@ public final class KurumiChestBridge {
 
     public static BaritoneBridge.Result takeItem(String itemId, int quantity) {
         if (itemId == null || !itemId.matches("[a-z0-9_.-]+:[a-z0-9_./-]{1,128}")
-                || quantity < 1 || quantity > 64)
-            return new BaritoneBridge.Result(false, "取物品 ID 或数量不合法");
+                || quantity < 1)
+            return new BaritoneBridge.Result(false, "取物品 ID 无效或数量必须为正整数");
         return interact(TAKE_ITEM_PREFIX + itemId, quantity);
     }
 
