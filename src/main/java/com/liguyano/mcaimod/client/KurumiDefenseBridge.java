@@ -156,6 +156,8 @@ public final class KurumiDefenseBridge {
     }
 
     private static boolean beginShelter(Minecraft mc) {
+        if (mc.player == null || mc.level == null || mc.gameMode == null
+                || mc.player.containerMenu != mc.player.inventoryMenu) return false;
         BlockPos center = mc.player.blockPosition();
         List<BlockPos> full = layout(center, true);
         List<BlockPos> compact = layout(center, false);
