@@ -144,8 +144,9 @@ public final class KurumiRepairBridge {
                     n++;
                 }
                 if (n < 4 || higher < 3) continue;
-                java.util.Arrays.sort(heights, 0, n);
-                int rimY = heights[n / 2];
+                int[] sortedHeights = heights.clone();
+                java.util.Arrays.sort(sortedHeights, 0, n);
+                int rimY = sortedHeights[n / 2];
                 int consistentRim = 0;
                 for (int h : heights) if (h >= rimY && h <= rimY + 1) consistentRim++;
                 if (consistentRim < 3) continue;
