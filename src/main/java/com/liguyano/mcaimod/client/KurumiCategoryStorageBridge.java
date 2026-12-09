@@ -451,5 +451,21 @@ public final class KurumiCategoryStorageBridge {
         KurumiWebMonitor.log("分类存放任务失败：" + lastResult);
     }
 
+    public static void cancel() {
+        if (busy) {
+            BaritoneBridge.stop();
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null && KurumiContainerSupport.isStorageMenu(mc, mc.player.containerMenu))
+                mc.player.closeContainer();
+        }
+        KurumiChestBridge.clearTarget();
+        busy = false;
+        phase = null;
+        current = null;
+        stand = null;
+        containers = List.of();
+        items = List.of();
+    }
+
     private KurumiCategoryStorageBridge() {}
 }
