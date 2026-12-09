@@ -223,7 +223,7 @@ public final class KurumiChestSearch {
         }
         found.sort(Comparator.comparingDouble(p->p.distSqr(center)));
         if (found.size()>MAX_CHESTS) found=new ArrayList<>(found.subList(0,MAX_CHESTS));
-        if (found.isEmpty()) return new BaritoneBridge.Result(false,"附近已加载区域没有普通箱子");
+        if (found.isEmpty()) return new BaritoneBridge.Result(false,"附近已加载区域没有支持的原版容器（普通/铜箱子、末影箱、潜影盒）");
         pending=found;index=0;checked=0;total=0;item=itemId;amount=0;taking=false;takingNearby=false;taken=0;busy=true;
         started=System.currentTimeMillis();lastSucceeded=false;
         resultRoot=new JsonObject();results=new JsonArray();
@@ -356,12 +356,15 @@ public final class KurumiChestSearch {
         JsonObject e=new JsonObject();
         e.addProperty("x",current.getX());e.addProperty("y",current.getY());e.addProperty("z",current.getZ());
         e.addProperty("count",count);
+        e.addProperty("container_type",KurumiContainerSupport.kind(mc().level.getBlockState(current)).name().toLowerCase(java.util.Locale.ROOT));
+        e.addProperty("container_name",KurumiContainerSupport.displayName(KurumiContainerSupport.kind(mc().level.getBlockState(current))));
         e.addProperty("status",error==null?"observed":"error");
         if(error!=null)e.addProperty("error",error);
         if(error==null) {
             checked++;total+=count;
-            e.addProperty("memory_name","chest_"+(index+1));
-            remember("chest_"+(index+1),current,"minecraft:chest");
+            String memoryName="container_"+KurumiContainerSupport.kind(mc().level.getBlockState(current)).name().toLowerCase(java.util.Locale.ROOT)+"_"+(index+1);
+            e.addProperty("memory_name",memoryName);
+            remember(memoryName,current,BuiltInRegistries.BLOCK.getKey(mc().level.getBlockState(current).getBlock()).toString());
         }
         results.add(e);
         resultRoot.addProperty("chests_checked",checked);
