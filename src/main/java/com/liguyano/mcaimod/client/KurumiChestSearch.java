@@ -26,7 +26,9 @@ import java.util.List;
 public final class KurumiChestSearch {
     private enum Phase { NAVIGATE, OPEN, WAIT_MENU, WAIT_TRANSFER }
     private static final long LIMIT = 285_000L;
-    private static final int MAX_CHESTS = 24;
+    private static final int MAX_CHESTS = 64;
+    private static final int SEARCH_HORIZONTAL_RADIUS = 48;
+    private static final int SEARCH_VERTICAL_RADIUS = 24;
     private static List<BlockPos> pending = List.of();
     private static int index;
     private static BlockPos current;
@@ -193,13 +195,15 @@ public final class KurumiChestSearch {
         BlockPos best=null;
         double distance=Double.POSITIVE_INFINITY;
         for (Direction side:Direction.Plane.HORIZONTAL) {
-            BlockPos p=box.relative(side);
-            if (!mc.level.hasChunkAt(p) || !mc.level.hasChunkAt(p.above()) || !mc.level.hasChunkAt(p.below())) continue;
-            if (!mc.level.getBlockState(p).getCollisionShape(mc.level,p).isEmpty()
-                    || !mc.level.getBlockState(p.above()).getCollisionShape(mc.level,p.above()).isEmpty()
-                    || mc.level.getBlockState(p.below()).getCollisionShape(mc.level,p.below()).isEmpty()) continue;
-            double d=p.distSqr(mc.player.blockPosition());
-            if (d<distance) { distance=d;best=p.immutable(); }
+            for (int dy=-1; dy<=1; dy++) {
+                BlockPos p=box.relative(side).offset(0,dy,0);
+                if (!mc.level.hasChunkAt(p) || !mc.level.hasChunkAt(p.above()) || !mc.level.hasChunkAt(p.below())) continue;
+                if (!mc.level.getBlockState(p).getCollisionShape(mc.level,p).isEmpty()
+                        || !mc.level.getBlockState(p.above()).getCollisionShape(mc.level,p.above()).isEmpty()
+                        || mc.level.getBlockState(p.below()).getCollisionShape(mc.level,p.below()).isEmpty()) continue;
+                double d=p.distSqr(mc.player.blockPosition());
+                if (d<distance) { distance=d;best=p.immutable(); }
+            }
         }
         return best;
     }
@@ -213,7 +217,7 @@ public final class KurumiChestSearch {
             return new BaritoneBridge.Result(false,"请先关闭容器");
         BlockPos center=mc.player.blockPosition();
         List<BlockPos> found=new ArrayList<>();
-        for(BlockPos p:BlockPos.betweenClosed(center.offset(-24,-6,-24),center.offset(24,6,24))) {
+        for(BlockPos p:BlockPos.betweenClosed(center.offset(-SEARCH_HORIZONTAL_RADIUS,-SEARCH_VERTICAL_RADIUS,-SEARCH_HORIZONTAL_RADIUS),center.offset(SEARCH_HORIZONTAL_RADIUS,SEARCH_VERTICAL_RADIUS,SEARCH_HORIZONTAL_RADIUS))) {
             if (mc.level.hasChunkAt(p) && mc.level.getBlockState(p).getBlock() instanceof ChestBlock)
                 found.add(p.immutable());
         }
