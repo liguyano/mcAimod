@@ -243,8 +243,8 @@ public final class KurumiChestSearch {
     /** Search loaded ordinary chests around an explicit anchor and withdraw only the requested quantity. */
     public static BaritoneBridge.Result takeNearby(int x, int y, int z, String itemId, int quantity) {
         Minecraft mc=mc();
-        if (!validId(itemId) || quantity<1 || quantity>64)
-            return new BaritoneBridge.Result(false,"物品ID无效或数量必须为1到64");
+        if (!validId(itemId) || quantity<1)
+            return new BaritoneBridge.Result(false,"物品ID无效或数量必须为正整数");
         if (busy) return new BaritoneBridge.Result(false,"已有箱子搜索/取物任务");
         if (mc.player==null || mc.level==null || mc.gameMode==null
                 || mc.player.containerMenu!=mc.player.inventoryMenu)
