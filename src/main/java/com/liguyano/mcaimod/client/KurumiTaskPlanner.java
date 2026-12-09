@@ -29,7 +29,7 @@ public final class KurumiTaskPlanner {
                 "craft_open", "chest_open", "chest_put_all", "chest_take_all",
                 "take_all_items", "drop_all", "drop_item_all", "drop", "pickup",
                 "pickup_all", "pickup_item_all", "chest_take", "chest_put",
-                "chest_put_item_all", "collect_and_store", "farm", "chain_on", "chain_off",
+                "chest_put_item_all", "store_by_category", "sort_inventory", "collect_and_store", "farm", "chain_on", "chain_off",
                 "fish", "stop_fishing", "come", "follow", "mine", "attack", "attack_mob",
                 "attack_player", "chest_target", "close_container", "auto_swim_on", "auto_swim_off", "auto_swim_status", "scan_villagers", "villager_trade", "trade_for", "sell_all").contains(method);
     }
