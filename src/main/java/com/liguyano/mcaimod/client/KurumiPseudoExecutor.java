@@ -276,6 +276,7 @@ public final class KurumiPseudoExecutor {
         awaitingMenu = false;
         awaitingChestMenu = false;
         awaitingChestSearch = false;
+        awaitingRepair = false;
         pendingCondition = null;
         pendingStatement = null;
         running = true;
