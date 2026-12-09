@@ -94,6 +94,7 @@ public final class KurumiPseudoExecutor {
     private static boolean awaitingBlockBreak;
     private static boolean awaitingChestSearch;
     private static boolean awaitingCategoryStorage;
+    private static boolean awaitingRepair;
     private static boolean awaitingChest;
     private static boolean awaitingCome;
     private static boolean awaitingBed;
@@ -213,6 +214,8 @@ public final class KurumiPseudoExecutor {
         KurumiTakeAllBridge.cancel();
         awaitingChestSearch = false;
         awaitingCategoryStorage = false;
+        awaitingRepair = false;
+        KurumiRepairBridge.cancel();
         KurumiCategoryStorageBridge.cancel();
         awaitingBlockBreak = false;
         variables.clear();
@@ -432,9 +435,9 @@ public final class KurumiPseudoExecutor {
         if (awaitingExternal) {
             if (KurumiVillagerTradeBridge.busy() || KurumiLongTaskBridge.busy() || KurumiAutoCraftBridge.busy()
                     || KurumiTakeAllBridge.busy()
-                    || KurumiChestBridge.busy() || KurumiCategoryStorageBridge.busy() || KurumiPickupBridge.busy()) {
+                    || KurumiChestBridge.busy() || KurumiCategoryStorageBridge.busy() || KurumiRepairBridge.busy() || KurumiPickupBridge.busy()) {
                 long timeout = (KurumiLongTaskBridge.busy() || KurumiVillagerTradeBridge.busy())
-                        ? 300000L : KurumiCategoryStorageBridge.busy() ? 600000L
+                        ? 300000L : (KurumiCategoryStorageBridge.busy() || KurumiRepairBridge.busy()) ? 600000L
                         : KurumiPickupBridge.busy() ? 150000L : 90000L;
                 if (System.currentTimeMillis() - externalStarted > timeout) {
                     KurumiWebMonitor.log("异步操作等待超时，停止脚本");
@@ -450,6 +453,12 @@ public final class KurumiPseudoExecutor {
                 observe("村民交易/自动购买结果", tradeReport);
                 finishPendingAction(lastResultSuccess, tradeReport);
                 if (!lastResultSuccess && !assignedResult) cancel();
+            } else if (awaitingRepair) {
+                awaitingRepair = false;
+                String repairReport = KurumiRepairBridge.status();
+                lastResultSuccess = KurumiRepairBridge.lastSucceeded();
+                observe("附近环境修复结果", repairReport);
+                finishPendingAction(lastResultSuccess, repairReport);
             } else if (awaitingCategoryStorage) {
                 awaitingCategoryStorage = false;
                 String storageReport = KurumiCategoryStorageBridge.status();
@@ -1087,6 +1096,21 @@ public final class KurumiPseudoExecutor {
                                 awaitingPickup = KurumiPickupBridge.busy();
                                 externalStarted = System.currentTimeMillis();
                             }
+                        }
+                    } else if ("repair_nearby".equals(name) || "repair_craters".equals(name)
+                            || "repair_structures".equals(name)) {
+                        if (args.size() > 1) throw new IllegalArgumentException(name + " 只接受可选半径");
+                        Integer radius = args.isEmpty() ? null : KurumiExpressions.integer(args.get(0));
+                        outcome = "repair_nearby".equals(name) ? KurumiRepairBridge.repairNearby(radius)
+                                : "repair_craters".equals(name) ? KurumiRepairBridge.repairCraters(radius)
+                                : KurumiRepairBridge.repairStructures(radius);
+                        if (outcome.success() && KurumiRepairBridge.busy()) {
+                            awaitingRepair = true;
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        } else if (outcome.success()) {
+                            lastResultSuccess = KurumiRepairBridge.lastSucceeded();
+                            observe("附近环境修复结果", KurumiRepairBridge.status());
                         }
                     } else if ("store_by_category".equals(name)) {
                         if (args.size() < 1 || args.size() > 2)
