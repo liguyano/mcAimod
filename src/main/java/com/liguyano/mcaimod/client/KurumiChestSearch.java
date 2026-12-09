@@ -7,7 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -218,7 +218,7 @@ public final class KurumiChestSearch {
         BlockPos center=mc.player.blockPosition();
         List<BlockPos> found=new ArrayList<>();
         for(BlockPos p:BlockPos.betweenClosed(center.offset(-SEARCH_HORIZONTAL_RADIUS,-SEARCH_VERTICAL_RADIUS,-SEARCH_HORIZONTAL_RADIUS),center.offset(SEARCH_HORIZONTAL_RADIUS,SEARCH_VERTICAL_RADIUS,SEARCH_HORIZONTAL_RADIUS))) {
-            if (mc.level.hasChunkAt(p) && mc.level.getBlockState(p).getBlock() instanceof ChestBlock)
+            if (mc.level.hasChunkAt(p) && KurumiContainerSupport.isSupportedStorage(mc.level.getBlockState(p)))
                 found.add(p.immutable());
         }
         found.sort(Comparator.comparingDouble(p->p.distSqr(center)));
@@ -254,7 +254,7 @@ public final class KurumiChestSearch {
         BlockPos center=new BlockPos(x,y,z);
         List<BlockPos> found=new ArrayList<>();
         for (BlockPos pos : BlockPos.betweenClosed(center.offset(-24,-6,-24),center.offset(24,6,24))) {
-            if (mc.level.hasChunkAt(pos) && mc.level.getBlockState(pos).getBlock() instanceof ChestBlock)
+            if (mc.level.hasChunkAt(pos) && KurumiContainerSupport.isSupportedStorage(mc.level.getBlockState(pos)))
                 found.add(pos.immutable());
         }
         found.sort(Comparator.comparingDouble(pos -> pos.distSqr(center)));
@@ -325,7 +325,7 @@ public final class KurumiChestSearch {
             finish(true);return;
         }
         current=(taking && !takingNearby)?current:pending.get(index);
-        if (!mc().level.hasChunkAt(current) || !(mc().level.getBlockState(current).getBlock() instanceof ChestBlock)) {
+        if (!mc().level.hasChunkAt(current) || !(KurumiContainerSupport.isSupportedStorage(mc().level.getBlockState(current)))) {
             failChest("箱子已消失或区块未加载");return;
         }
         stand=accessible(current);
@@ -377,7 +377,7 @@ public final class KurumiChestSearch {
     }
     private static void closeMenu() {
         Minecraft mc=mc();
-        if (mc.player!=null && mc.player.containerMenu instanceof ChestMenu)
+        if (mc.player!=null && KurumiContainerSupport.isStorageMenu(mc, mc.player.containerMenu))
             mc.player.closeContainer();
     }
     public static BaritoneBridge.Result take(String name,String itemId,int count) {
@@ -392,7 +392,7 @@ public final class KurumiChestSearch {
         if (!memory.get("found").getAsBoolean()) return new BaritoneBridge.Result(false,"没有这条方块记忆");
         BlockPos p=new BlockPos(memory.get("x").getAsInt(),memory.get("y").getAsInt(),memory.get("z").getAsInt());
         if(!mc.level.hasChunkAt(p)) return new BaritoneBridge.Result(false,"记忆中的箱子区块尚未加载，无法安全核实");
-        if(!(mc.level.getBlockState(p).getBlock() instanceof ChestBlock))
+        if(!(KurumiContainerSupport.isSupportedStorage(mc.level.getBlockState(p))))
             return new BaritoneBridge.Result(false,"记忆坐标不是箱子，拒绝从其他箱子取物");
         item=itemId;amount=count;taking=true;takingNearby=false;taken=0;busy=true;current=p;started=System.currentTimeMillis();
         lastSucceeded=false;lastResult="{\"status\":\"pending\",\"operation\":\"take_from_memory\"}";
@@ -413,7 +413,7 @@ public final class KurumiChestSearch {
                 }
             }
             case OPEN -> {
-                if(!mc.level.hasChunkAt(current) || !(mc.level.getBlockState(current).getBlock() instanceof ChestBlock)){
+                if(!mc.level.hasChunkAt(current) || !(KurumiContainerSupport.isSupportedStorage(mc.level.getBlockState(current)))){
                     failChest("原位置不再是箱子");return;
                 }
                 if(mc.player.getEyePosition().distanceToSqr(Vec3.atCenterOf(current))>4.5*4.5){failChest("未走到箱子附近");return;}
@@ -423,12 +423,12 @@ public final class KurumiChestSearch {
                 phase=Phase.WAIT_MENU;phaseStarted=System.currentTimeMillis();
             }
             case WAIT_MENU -> {
-                if(!(mc.player.containerMenu instanceof ChestMenu menu)) {
+                if(!(KurumiContainerSupport.isStorageMenu(mc, mc.player.containerMenu) && (mc.player.containerMenu instanceof AbstractContainerMenu menu))) {
                     if(System.currentTimeMillis()-phaseStarted>5000)failChest("服务器未同步箱子菜单");
                     return;
                 }
                 int inChest=0;
-                for(int i=0;i<menu.getRowCount()*9;i++){
+                for(int i=0;i<KurumiContainerSupport.storageSlotCount(menu);i++){
                     var stack=menu.getSlot(i).getItem();
                     if(!stack.isEmpty() && item.equals(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString()))
                         inChest+=stack.getCount();
@@ -485,7 +485,7 @@ public final class KurumiChestSearch {
                         results.get(results.size()-1).getAsJsonObject().addProperty("status",delta>0?"partially_taken":"transfer_unconfirmed");
                         results.get(results.size()-1).getAsJsonObject().addProperty("actual_delta",delta);
                     }
-                    if(mc.player.containerMenu instanceof ChestMenu) mc.player.closeContainer();
+                    if(KurumiContainerSupport.isStorageMenu(mc, mc.player.containerMenu)) mc.player.closeContainer();
                     index++;next();
                 }
             }
