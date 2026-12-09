@@ -984,7 +984,7 @@ public final class KurumiClientController {
             matched = true;
         }
         if (input.contains("修复") || input.contains("补") || input.contains("坑") || input.contains("火柴盒") || input.contains("房子") || input.contains("苦力怕") || input.contains("建筑")) {
-            guide.append("\\n").append("附近自动修复：repair_nearby([radius]) 同时检测苦力怕坑洞和简单建筑缺块；repair_craters([radius]) 只填补露天浅坑；repair_structures([radius]) 只修补周围墙壁、屋顶、地板等明显的单方块缺口。半径默认8格，允许4到12格。底层只扫描已加载区域，最多修补48个目标，只使用背包已有的对应方块，不会破坏方块、不会垫脚，也不会把门窗等缺少明显邻接证据的开口擅自封死。执行后必须读取修复报告，区分修复成功、材料不足和无法到达。");
+            guide.append("\n").append("附近自动修复：repair_nearby([radius]) 同时检测苦力怕坑洞和简单建筑缺块；repair_craters([radius]) 只填补露天浅坑；repair_structures([radius]) 只修补周围墙壁、屋顶、地板等明显的单方块缺口。半径默认8格，允许4到12格。底层只扫描已加载区域，最多修补48个目标，只使用背包已有的对应方块，不会破坏方块、不会垫脚，也不会把门窗等缺少明显邻接证据的开口擅自封死。执行后必须读取修复报告，区分修复成功、材料不足和无法到达。");
             matched = true;
         }
         if (input.contains("箱") || input.contains("仓库") || input.contains("容器") || input.contains("背包") || input.contains("拿取") || input.contains("取出") || input.contains("放入") || input.contains("物品") || input.contains("存放")) {
