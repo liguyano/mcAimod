@@ -124,7 +124,8 @@ public final class KurumiCategoryStorageBridge {
         containers = found;
         itemIndex = 0; containerIndex = 0;
         containersChecked = 0; containersUsed = 0;
-        itemReports.clear(); containerReports.clear();
+        while (itemReports.size() > 0) itemReports.remove(itemReports.size() - 1);
+        while (containerReports.size() > 0) containerReports.remove(containerReports.size() - 1);
         startedAt = System.currentTimeMillis();
         lastSucceeded = false;
         busy = true;
