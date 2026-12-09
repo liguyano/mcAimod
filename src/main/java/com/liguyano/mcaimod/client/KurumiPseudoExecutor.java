@@ -93,6 +93,7 @@ public final class KurumiPseudoExecutor {
     private static boolean awaitingAction;
     private static boolean awaitingBlockBreak;
     private static boolean awaitingChestSearch;
+    private static boolean awaitingCategoryStorage;
     private static boolean awaitingChest;
     private static boolean awaitingCome;
     private static boolean awaitingBed;
@@ -429,7 +430,7 @@ public final class KurumiPseudoExecutor {
         if (awaitingExternal) {
             if (KurumiVillagerTradeBridge.busy() || KurumiLongTaskBridge.busy() || KurumiAutoCraftBridge.busy()
                     || KurumiTakeAllBridge.busy()
-                    || KurumiChestBridge.busy() || KurumiPickupBridge.busy()) {
+                    || KurumiChestBridge.busy() || KurumiCategoryStorageBridge.busy() || KurumiPickupBridge.busy()) {
                 long timeout = (KurumiLongTaskBridge.busy() || KurumiVillagerTradeBridge.busy())
                         ? 300000L : KurumiPickupBridge.busy() ? 150000L : 90000L;
                 if (System.currentTimeMillis() - externalStarted > timeout) {
@@ -446,6 +447,12 @@ public final class KurumiPseudoExecutor {
                 observe("村民交易/自动购买结果", tradeReport);
                 finishPendingAction(lastResultSuccess, tradeReport);
                 if (!lastResultSuccess && !assignedResult) cancel();
+            } else if (awaitingCategoryStorage) {
+                awaitingCategoryStorage = false;
+                String storageReport = KurumiCategoryStorageBridge.status();
+                lastResultSuccess = KurumiCategoryStorageBridge.lastSucceeded();
+                observe("分类存放任务结果", storageReport);
+                finishPendingAction(lastResultSuccess, storageReport);
             } else if (awaitingPickup) {
                 awaitingPickup = false;
                 String pickupReport = KurumiPickupBridge.lastReport();
@@ -1077,6 +1084,31 @@ public final class KurumiPseudoExecutor {
                                 awaitingPickup = KurumiPickupBridge.busy();
                                 externalStarted = System.currentTimeMillis();
                             }
+                        }
+                    } else if ("store_by_category".equals(name)) {
+                        if (args.size() < 1 || args.size() > 2)
+                            throw new IllegalArgumentException("store_by_category 需要物品ID和可选数量");
+                        String itemId = KurumiExpressions.text(args.get(0));
+                        Integer quantity = args.size() == 2 ? KurumiExpressions.integer(args.get(1)) : null;
+                        outcome = KurumiCategoryStorageBridge.storeByCategory(itemId, quantity);
+                        if (outcome.success() && KurumiCategoryStorageBridge.busy()) {
+                            awaitingCategoryStorage = true;
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        } else if (outcome.success()) {
+                            lastResultSuccess = KurumiCategoryStorageBridge.lastSucceeded();
+                            observe("分类存放结果", KurumiCategoryStorageBridge.status());
+                        }
+                    } else if ("sort_inventory".equals(name)) {
+                        requireArgumentCount(name, args, 0);
+                        outcome = KurumiCategoryStorageBridge.sortInventory();
+                        if (outcome.success() && KurumiCategoryStorageBridge.busy()) {
+                            awaitingCategoryStorage = true;
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        } else if (outcome.success()) {
+                            lastResultSuccess = KurumiCategoryStorageBridge.lastSucceeded();
+                            observe("背包分类整理结果", KurumiCategoryStorageBridge.status());
                         }
                     } else if ("take_from_nearby_chests".equals(name)) {
                         if (args.size() == 2) {
