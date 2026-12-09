@@ -170,7 +170,7 @@ public final class KurumiChestBridge {
             nearest = pinned;
         }
         if (nearest == null)
-            return new BaritoneBridge.Result(false, "交互范围内找不到普通箱子，请先走近箱子");
+            return new BaritoneBridge.Result(false, "交互范围内找不到支持的原版容器，请先走近箱子");
         var result = mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND,
                 new BlockHitResult(Vec3.atCenterOf(nearest), Direction.UP, nearest, false));
         if (!result.consumesAction())
@@ -180,7 +180,8 @@ public final class KurumiChestBridge {
         lastOpenedContainerId = -1;
         if (itemId != null)
             pending = new Pending(itemId, quantity, System.currentTimeMillis());
-        return new BaritoneBridge.Result(true, itemId == null ? "已发送打开箱子的请求" : TAKE_ALL.equals(itemId) ? "正在打开箱子，等待服务器同步后取出物品" : "正在打开箱子，等待服务器同步后放入物品");
+        String containerName = KurumiContainerSupport.displayName(KurumiContainerSupport.kind(mc.level.getBlockState(nearest)));
+        return new BaritoneBridge.Result(true, itemId == null ? "已发送打开"+containerName+"的请求" : TAKE_ALL.equals(itemId) ? "正在打开箱子，等待服务器同步后取出物品" : "正在打开箱子，等待服务器同步后放入物品");
     }
 
     private static void onTick(ClientTickEvent.Post event) {
