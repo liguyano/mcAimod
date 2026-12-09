@@ -969,6 +969,68 @@ public final class KurumiPseudoExecutor {
                                             KurumiExpressions.text(args.get(0)),
                                             KurumiExpressions.integer(args.get(1)));
                         }
+                    } else if ("repair_nearby".equals(name) || "repair_craters".equals(name)
+                            || "repair_structures".equals(name)) {
+                        if (args.size() > 1) throw new IllegalArgumentException(name + " 只接受可选半径");
+                        Integer radius = args.isEmpty() ? null : KurumiExpressions.integer(args.get(0));
+                        outcome = "repair_nearby".equals(name) ? KurumiRepairBridge.repairNearby(radius)
+                                : "repair_craters".equals(name) ? KurumiRepairBridge.repairCraters(radius)
+                                : KurumiRepairBridge.repairStructures(radius);
+                        if (outcome.success() && KurumiRepairBridge.busy()) {
+                            awaitingRepair = true;
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        } else if (outcome.success()) {
+                            lastResultSuccess = KurumiRepairBridge.lastSucceeded();
+                            observe("附近环境修复结果", KurumiRepairBridge.status());
+                        }
+                    } else if ("store_by_category".equals(name)) {
+                        if (args.size() < 1 || args.size() > 2)
+                            throw new IllegalArgumentException("store_by_category 需要物品ID和可选数量");
+                        String itemId = KurumiExpressions.text(args.get(0));
+                        Integer quantity = args.size() == 2 ? KurumiExpressions.integer(args.get(1)) : null;
+                        outcome = KurumiCategoryStorageBridge.storeByCategory(itemId, quantity);
+                        if (outcome.success() && KurumiCategoryStorageBridge.busy()) {
+                            awaitingCategoryStorage = true;
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        } else if (outcome.success()) {
+                            lastResultSuccess = KurumiCategoryStorageBridge.lastSucceeded();
+                            observe("分类存放结果", KurumiCategoryStorageBridge.status());
+                        }
+                    } else if ("sort_inventory".equals(name)) {
+                        requireArgumentCount(name, args, 0);
+                        outcome = KurumiCategoryStorageBridge.sortInventory();
+                        if (outcome.success() && KurumiCategoryStorageBridge.busy()) {
+                            awaitingCategoryStorage = true;
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        } else if (outcome.success()) {
+                            lastResultSuccess = KurumiCategoryStorageBridge.lastSucceeded();
+                            observe("背包分类整理结果", KurumiCategoryStorageBridge.status());
+                        }
+                    } else if ("take_from_nearby_chests".equals(name)) {
+                        if (args.size() == 2) {
+                            var player = Minecraft.getInstance().player;
+                            if (player == null) {
+                                outcome = new BaritoneBridge.Result(false, "尚未进入游戏");
+                            } else {
+                                var center = player.blockPosition();
+                                outcome = KurumiChestSearch.takeNearby(center.getX(), center.getY(), center.getZ(),
+                                        KurumiExpressions.text(args.get(0)),
+                                        KurumiExpressions.integer(args.get(1)));
+                            }
+                        } else if (args.size() == 5) {
+                            outcome = KurumiChestSearch.takeNearby(
+                                    KurumiExpressions.integer(args.get(0)),
+                                    KurumiExpressions.integer(args.get(1)),
+                                    KurumiExpressions.integer(args.get(2)),
+                                    KurumiExpressions.text(args.get(3)),
+                                    KurumiExpressions.integer(args.get(4)));
+                        } else {
+                            throw new IllegalArgumentException("take_from_nearby_chests 支持物品ID与数量，或坐标加物品ID与数量");
+                        }
+                        if (outcome.success()) awaitingChestSearch = true;
                     } else if (KurumiTaskPlanner.assignableAction(name)
                             && !java.util.Set.of("search_chests", "take_from_memory",
                                     "break_block", "place_block").contains(name)) {
@@ -1072,68 +1134,6 @@ public final class KurumiPseudoExecutor {
                                 externalStarted = System.currentTimeMillis();
                             }
                         }
-                    } else if ("repair_nearby".equals(name) || "repair_craters".equals(name)
-                            || "repair_structures".equals(name)) {
-                        if (args.size() > 1) throw new IllegalArgumentException(name + " 只接受可选半径");
-                        Integer radius = args.isEmpty() ? null : KurumiExpressions.integer(args.get(0));
-                        outcome = "repair_nearby".equals(name) ? KurumiRepairBridge.repairNearby(radius)
-                                : "repair_craters".equals(name) ? KurumiRepairBridge.repairCraters(radius)
-                                : KurumiRepairBridge.repairStructures(radius);
-                        if (outcome.success() && KurumiRepairBridge.busy()) {
-                            awaitingRepair = true;
-                            awaitingExternal = true;
-                            externalStarted = System.currentTimeMillis();
-                        } else if (outcome.success()) {
-                            lastResultSuccess = KurumiRepairBridge.lastSucceeded();
-                            observe("附近环境修复结果", KurumiRepairBridge.status());
-                        }
-                    } else if ("store_by_category".equals(name)) {
-                        if (args.size() < 1 || args.size() > 2)
-                            throw new IllegalArgumentException("store_by_category 需要物品ID和可选数量");
-                        String itemId = KurumiExpressions.text(args.get(0));
-                        Integer quantity = args.size() == 2 ? KurumiExpressions.integer(args.get(1)) : null;
-                        outcome = KurumiCategoryStorageBridge.storeByCategory(itemId, quantity);
-                        if (outcome.success() && KurumiCategoryStorageBridge.busy()) {
-                            awaitingCategoryStorage = true;
-                            awaitingExternal = true;
-                            externalStarted = System.currentTimeMillis();
-                        } else if (outcome.success()) {
-                            lastResultSuccess = KurumiCategoryStorageBridge.lastSucceeded();
-                            observe("分类存放结果", KurumiCategoryStorageBridge.status());
-                        }
-                    } else if ("sort_inventory".equals(name)) {
-                        requireArgumentCount(name, args, 0);
-                        outcome = KurumiCategoryStorageBridge.sortInventory();
-                        if (outcome.success() && KurumiCategoryStorageBridge.busy()) {
-                            awaitingCategoryStorage = true;
-                            awaitingExternal = true;
-                            externalStarted = System.currentTimeMillis();
-                        } else if (outcome.success()) {
-                            lastResultSuccess = KurumiCategoryStorageBridge.lastSucceeded();
-                            observe("背包分类整理结果", KurumiCategoryStorageBridge.status());
-                        }
-                    } else if ("take_from_nearby_chests".equals(name)) {
-                        if (args.size() == 2) {
-                            var player = Minecraft.getInstance().player;
-                            if (player == null) {
-                                outcome = new BaritoneBridge.Result(false, "尚未进入游戏");
-                            } else {
-                                var center = player.blockPosition();
-                                outcome = KurumiChestSearch.takeNearby(center.getX(), center.getY(), center.getZ(),
-                                        KurumiExpressions.text(args.get(0)),
-                                        KurumiExpressions.integer(args.get(1)));
-                            }
-                        } else if (args.size() == 5) {
-                            outcome = KurumiChestSearch.takeNearby(
-                                    KurumiExpressions.integer(args.get(0)),
-                                    KurumiExpressions.integer(args.get(1)),
-                                    KurumiExpressions.integer(args.get(2)),
-                                    KurumiExpressions.text(args.get(3)),
-                                    KurumiExpressions.integer(args.get(4)));
-                        } else {
-                            throw new IllegalArgumentException("take_from_nearby_chests 支持物品ID与数量，或坐标加物品ID与数量");
-                        }
-                        if (outcome.success()) awaitingChestSearch = true;
                     } else if ("search_chests".equals(name)) {
                         if (args.size()!=1) throw new IllegalArgumentException("search_chests 需要一个物品ID");
                         outcome=KurumiChestSearch.search(KurumiExpressions.text(args.get(0)));
