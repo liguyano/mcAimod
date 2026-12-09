@@ -59,6 +59,8 @@ public final class KurumiToolRegistry {
         add("chest_put_item_all(item_id)", "container", "存入背包指定全部物品");
         add("chest_take_all()", "container", "取出箱子全部物品");
         add("chest_put_all()", "container", "放入全部背包物品");
+        add("store_by_category(item_id[,quantity])", "container", "按物品类别存入附近同类箱子；同类不同物品可混放，数量省略表示该物品全部存入");
+        add("sort_inventory()", "container", "自动整理背包全部物品，按类别分箱；同类不同物品可放同一个箱子");
         add("take_all_items()", "container", "取出当前菜单可取的物品");
         add("put_item(item_id,count[,slot])", "craft", "将物品放到菜单指定槽位");
         add("take_item(item_id,count)", "craft", "取出菜单指定物品");
