@@ -212,6 +212,8 @@ public final class KurumiPseudoExecutor {
         KurumiChestSearch.cancel();
         KurumiTakeAllBridge.cancel();
         awaitingChestSearch = false;
+        awaitingCategoryStorage = false;
+        KurumiCategoryStorageBridge.cancel();
         awaitingBlockBreak = false;
         variables.clear();
         pendingActionVariable = null;
@@ -432,7 +434,8 @@ public final class KurumiPseudoExecutor {
                     || KurumiTakeAllBridge.busy()
                     || KurumiChestBridge.busy() || KurumiCategoryStorageBridge.busy() || KurumiPickupBridge.busy()) {
                 long timeout = (KurumiLongTaskBridge.busy() || KurumiVillagerTradeBridge.busy())
-                        ? 300000L : KurumiPickupBridge.busy() ? 150000L : 90000L;
+                        ? 300000L : KurumiCategoryStorageBridge.busy() ? 600000L
+                        : KurumiPickupBridge.busy() ? 150000L : 90000L;
                 if (System.currentTimeMillis() - externalStarted > timeout) {
                     KurumiWebMonitor.log("异步操作等待超时，停止脚本");
                     cancel();
