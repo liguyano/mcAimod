@@ -140,7 +140,7 @@ public final class KurumiCategoryStorageBridge {
         if (itemIndex >= items.size()) { finish(); return; }
         ItemTask task = items.get(itemIndex);
         task.remaining = Math.min(task.remaining, inventoryCount(task.itemId));
-        if (task.remaining <= 0) { itemIndex++; containerIndex = 0; beginNextItem(); return; }
+        if (task.remaining <= 0) {\n            JsonObject entry = new JsonObject();\n            entry.addProperty("item_id", task.itemId); entry.addProperty("category", task.category);\n            entry.addProperty("requested", task.requested); entry.addProperty("stored", task.stored);\n            entry.addProperty("remaining", Math.max(0, task.requested - task.stored));\n            itemReports.add(entry);\n            itemIndex++; containerIndex = 0; beginNextItem(); return;\n        }
         containerIndex = 0;
         beginNextContainer();
     }
@@ -383,7 +383,7 @@ public final class KurumiCategoryStorageBridge {
         if (p.endsWith("_ore") || p.endsWith("_ingot") || p.startsWith("raw_") || p.endsWith("_nugget")
                 || p.equals("diamond") || p.equals("emerald") || p.equals("coal") || p.equals("charcoal")
                 || p.equals("lapis_lazuli") || p.equals("redstone") || p.equals("quartz")
-                || p.equals("amethyst_shard") || p.equals("ancient_debris") || p.equals("netherite_scrap")
+                || p.equals("amethyst_shard") || p.equals("ancient_debris") || p.equals("netherite_scrap")\n                || p.equals("iron_block") || p.equals("gold_block") || p.equals("diamond_block")\n                || p.equals("emerald_block") || p.equals("copper_block") || p.equals("lapis_block")\n                || p.equals("redstone_block") || p.equals("netherite_block")
                 || p.equals("flint") || p.equals("clay_ball"))
             return "minerals";
         if (p.contains("seed") || p.equals("wheat") || p.equals("carrot") || p.equals("potato")
@@ -402,7 +402,7 @@ public final class KurumiCategoryStorageBridge {
                 || p.endsWith("_pressure_plate") || p.endsWith("_glass") || p.endsWith("_wool")
                 || p.endsWith("_concrete") || p.endsWith("_terracotta") || p.endsWith("_bricks")
                 || p.endsWith("_stone") || p.equals("stone") || p.equals("cobblestone") || p.equals("dirt")
-                || p.equals("sand") || p.equals("gravel") || p.equals("glass") || p.equals("brick"))
+                || p.equals("sand") || p.equals("gravel") || p.equals("glass") || p.equals("brick")\n                || p.equals("deepslate") || p.equals("netherrack") || p.equals("basalt")\n                || p.equals("end_stone") || p.equals("obsidian") || p.equals("moss_block"))
             return "building";
         if (p.equals("bread") || p.equals("cooked_chicken") || p.equals("cooked_beef") || p.equals("cooked_porkchop")
                 || p.equals("cooked_mutton") || p.equals("cooked_rabbit") || p.equals("cooked_cod")
