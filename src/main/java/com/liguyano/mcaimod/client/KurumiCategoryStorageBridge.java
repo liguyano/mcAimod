@@ -99,7 +99,8 @@ public final class KurumiCategoryStorageBridge {
     }
 
     private static BaritoneBridge.Result start(List<ItemTask> tasks) {
-        if (busy) return new BaritoneBridge.Result(false, "已有分类存放任务正在执行");
+        if (busy || KurumiChestBridge.busy() || KurumiChestSearch.busy())
+            return new BaritoneBridge.Result(false, "已有容器操作或分类存放任务正在执行");
         Minecraft mc = Minecraft.getInstance();
         if (mc.player.containerMenu != mc.player.inventoryMenu)
             return new BaritoneBridge.Result(false, "请先关闭当前容器");
@@ -201,6 +202,7 @@ public final class KurumiCategoryStorageBridge {
     }
 
     private static void skipContainer(String reason) {
+        BaritoneBridge.stop();
         JsonObject entry = new JsonObject();
         entry.addProperty("x", current.getX()); entry.addProperty("y", current.getY()); entry.addProperty("z", current.getZ());
         entry.addProperty("status", "skipped"); entry.addProperty("reason", reason);
@@ -372,9 +374,17 @@ public final class KurumiCategoryStorageBridge {
                 || p.equals("shears") || p.equals("fishing_rod") || p.equals("flint_and_steel")
                 || p.equals("brush") || p.equals("spyglass"))
             return "tools";
+        boolean woodenFamily = p.startsWith("oak_") || p.startsWith("spruce_") || p.startsWith("birch_")
+                || p.startsWith("jungle_") || p.startsWith("acacia_") || p.startsWith("dark_oak_")
+                || p.startsWith("mangrove_") || p.startsWith("cherry_") || p.startsWith("pale_oak_")
+                || p.startsWith("bamboo_");
         if (p.endsWith("_log") || p.endsWith("_wood") || p.endsWith("_planks") || p.endsWith("_sapling")
                 || p.endsWith("_leaves") || p.equals("stick") || p.equals("bamboo") || p.equals("bamboo_block")
-                || p.equals("mangrove_roots") || p.equals("rooted_dirt"))
+                || p.equals("mangrove_roots") || p.equals("rooted_dirt")
+                || woodenFamily && (p.endsWith("_stairs") || p.endsWith("_slab") || p.endsWith("_fence")
+                || p.endsWith("_fence_gate") || p.endsWith("_door") || p.endsWith("_trapdoor")
+                || p.endsWith("_button") || p.endsWith("_pressure_plate") || p.endsWith("_sign")
+                || p.endsWith("_hanging_sign") || p.endsWith("_boat") || p.endsWith("_chest_boat")))
             return "wood";
         if (p.equals("redstone") || p.equals("repeater") || p.equals("comparator") || p.equals("piston")
                 || p.equals("sticky_piston") || p.equals("observer") || p.equals("hopper")
