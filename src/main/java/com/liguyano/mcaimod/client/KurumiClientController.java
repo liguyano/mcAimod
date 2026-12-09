@@ -152,6 +152,7 @@ public final class KurumiClientController {
         KurumiTpaBridge.install();
         KurumiBedShortcut.install();
         KurumiChestBridge.install();
+        KurumiCategoryStorageBridge.install();
         KurumiInteractionBridge.install();
         KurumiVillagerTradeBridge.install();
         KurumiBlockBreakingBridge.install();
@@ -982,7 +983,7 @@ public final class KurumiClientController {
             matched = true;
         }
         if (input.contains("箱") || input.contains("仓库") || input.contains("容器") || input.contains("背包") || input.contains("拿取") || input.contains("取出") || input.contains("放入") || input.contains("物品") || input.contains("存放")) {
-            guide.append("\n").append("容器：chest_target(x,y,z) 锁定箱子，close_container() 关闭菜单。chest_put_item_all(item_id) 放入指定物品。take_all_items() 从当前菜单取所有可取物品。inspect_container()/inspect_slot(i) 检查槽位。put_item(item_id,n,\"input\"/\"fuel\"/\"auto\"/\"grid_1\") 放入，take_item(item_id,n) 取出，需确认服务器同步。箱子取物位置规则：主人没有说地点时，必须原地搜索，直接调用 take_from_nearby_chests(item_id,quantity)，不要擅自移动，也不要要求箱子坐标；主人明确说了地点/坐标时，先解析该地点并前往那里，再调用 take_from_nearby_chests(x,y,z,item_id,quantity) 以该地点为中心搜索并逐个取物。搜索范围水平48格、垂直上下各24格，允许跨楼层；注意底层只检查已加载区块。不得把未指定地点的请求扩展成远处搜索。以搜索中心逐个检查附近已加载箱子，只取指定数量；完成后读取结构化结果并自行向玩家解释。");
+            guide.append("\n").append("分类存放：store_by_category(item_id[,quantity]) 将指定物品存入已有同类别物品的箱子；sort_inventory() 自动整理背包全部物品，按矿物、木材、建筑、食物、农业、怪物掉落、红石、工具、武器、防具等类别分箱。同一类别的不同物品允许放在同一个箱子；已有其他类别物品的箱子会跳过；优先复用同类别箱子，没有时使用空箱子。只扫描当前位置附近已加载的普通箱子、铜箱子和放置的潜影盒；末影箱不作为公共仓库。\n容器：chest_target(x,y,z) 锁定箱子，close_container() 关闭菜单。chest_put_item_all(item_id) 放入指定物品。take_all_items() 从当前菜单取所有可取物品。inspect_container()/inspect_slot(i) 检查槽位。put_item(item_id,n,\"input\"/\"fuel\"/\"auto\"/\"grid_1\") 放入，take_item(item_id,n) 取出，需确认服务器同步。箱子取物位置规则：主人没有说地点时，必须原地搜索，直接调用 take_from_nearby_chests(item_id,quantity)，不要擅自移动，也不要要求箱子坐标；主人明确说了地点/坐标时，先解析该地点并前往那里，再调用 take_from_nearby_chests(x,y,z,item_id,quantity) 以该地点为中心搜索并逐个取物。搜索范围水平48格、垂直上下各24格，允许跨楼层；注意底层只检查已加载区块。不得把未指定地点的请求扩展成远处搜索。以搜索中心逐个检查附近已加载箱子，只取指定数量；完成后读取结构化结果并自行向玩家解释。");
             matched = true;
         }
         if (input.contains("砍") || input.contains("挖") || input.contains("采") || input.contains("农") || input.contains("树") || input.contains("原木") || input.contains("矿") || input.contains("连锁") || input.contains("拾取") || input.contains("收集")) {
