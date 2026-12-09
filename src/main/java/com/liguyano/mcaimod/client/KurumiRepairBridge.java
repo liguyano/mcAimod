@@ -143,13 +143,19 @@ public final class KurumiRepairBridge {
                     if (neighbor.y() > surface.y()) higher++;
                     n++;
                 }
-                if (n < 3 || higher < 3) continue;
+                if (n < 4 || higher < 3) continue;
                 java.util.Arrays.sort(heights, 0, n);
                 int rimY = heights[n / 2];
+                int consistentRim = 0;
+                for (int h : heights) if (h >= rimY && h <= rimY + 1) consistentRim++;
+                if (consistentRim < 3) continue;
                 int depth = rimY - surface.y();
                 if (depth < 1 || depth > 3) continue;
 
-                String topMaterial = mostCommon(materials, n);
+                String[] rimMaterials = new String[n];
+                int rimMaterialCount = 0;
+                for (int i = 0; i < n; i++) if (heights[i] >= rimY) rimMaterials[rimMaterialCount++] = materials[i];
+                String topMaterial = mostCommon(rimMaterials, rimMaterialCount);
                 if (topMaterial == null) continue;
                 boolean clearColumn = true;
                 for (int y = surface.y() + 1; y <= rimY; y++) {
@@ -310,7 +316,7 @@ public final class KurumiRepairBridge {
             beginNext();
             return;
         }
-        BaritoneBridge.Result navigation = BaritoneBridge.gotoCoordinates(
+        BaritoneBridge.Result navigation = BaritoneBridge.gotoCoordinatesNoPlace(
                 stand.getX(), stand.getY(), stand.getZ());
         if (!navigation.success()) {
             failed++;
