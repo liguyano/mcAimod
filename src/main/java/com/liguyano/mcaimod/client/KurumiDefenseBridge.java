@@ -21,7 +21,7 @@ import java.util.List;
 
 /** Owner-configured safe-place return, emergency shelter, and bounded fallback flee. */
 public final class KurumiDefenseBridge {
-    private enum Mode { IDLE, RETURNING, BUILDING, SAFE_WAIT, FLEEING, FLEE_WAIT }
+    private enum Mode { IDLE, RETURNING, EQUIPPING, BUILDING, SAFE_WAIT, FLEEING, FLEE_WAIT }
     private static final double SAFE_RETURN_RADIUS = 64.0;
     private static final double SAFE_RETURN_VERTICAL = 32.0;
     private static final long CLEAR_CONFIRM_MS = 4_000L;
@@ -30,7 +30,7 @@ public final class KurumiDefenseBridge {
 
     private static Mode mode = Mode.IDLE;
     private static boolean askedForSafePlace;
-    private static long clearSince, lastMoveAt, pendingAt;
+    private static long clearSince, lastMoveAt, pendingAt, equipStarted;
     private static List<BlockPos> buildTargets = List.of();
     private static int buildIndex;
     private static BlockPos pendingPos;
@@ -186,27 +186,26 @@ public final class KurumiDefenseBridge {
             return true;
         }
         previousHotbar = mc.player.getInventory().getSelectedSlot();
+        ItemStack sourceStack = mc.player.getInventory().getItem(selectedSlot);
+        if (sourceStack.isEmpty() || !(sourceStack.getItem() instanceof BlockItem)) return false;
+        blockItemId = BuiltInRegistries.ITEM.getKey(sourceStack.getItem()).toString();
+        blockId = BuiltInRegistries.BLOCK.getKey(((BlockItem) sourceStack.getItem()).getBlock()).toString();
+        buildTargets = List.copyOf(chosen);
+        buildIndex = 0;
+        pendingPos = null;
+        pendingAt = 0;
         if (selectedSlot >= 9) {
             if (mc.player.containerMenu != mc.player.inventoryMenu) return false;
             swappedInventorySlot = selectedSlot;
             swappedHotbarSlot = previousHotbar;
             mc.gameMode.handleContainerInput(mc.player.inventoryMenu.containerId,
                     selectedSlot, previousHotbar, net.minecraft.world.inventory.ContainerInput.SWAP, mc.player);
+            equipStarted = System.currentTimeMillis();
+            mode = Mode.EQUIPPING;
         } else {
             mc.player.getInventory().setSelectedSlot(selectedSlot);
+            mode = Mode.BUILDING;
         }
-        ItemStack selected = mc.player.getMainHandItem();
-        if (selected.isEmpty() || !(selected.getItem() instanceof BlockItem)) {
-            restoreEquipment();
-            return false;
-        }
-        blockItemId = BuiltInRegistries.ITEM.getKey(selected.getItem()).toString();
-        blockId = BuiltInRegistries.BLOCK.getKey(((BlockItem) selected.getItem()).getBlock()).toString();
-        buildTargets = List.copyOf(chosen);
-        buildIndex = 0;
-        pendingPos = null;
-        pendingAt = 0;
-        mode = Mode.BUILDING;
         KurumiWebMonitor.log("生存防御：选择 " + blockItemId + " 搭建临时掩体，待放置 " + buildTargets.size() + " 格");
         return true;
     }
@@ -271,6 +270,15 @@ public final class KurumiDefenseBridge {
         for (Direction direction : Direction.values())
             if (!state.isFaceSturdy(mc.level, pos, direction)) return false;
         return true;
+    }
+
+    private static void tickEquip(Minecraft mc) {
+        if (blockItemId.equals(BuiltInRegistries.ITEM.getKey(mc.player.getMainHandItem().getItem()).toString())) {
+            mode = Mode.BUILDING;
+            return;
+        }
+        if (System.currentTimeMillis() - equipStarted > 4_000L)
+            failShelter("从背包交换方块到主手后，4秒内未收到服务器同步");
     }
 
     private static void tickBuild(Minecraft mc) {
@@ -398,7 +406,7 @@ public final class KurumiDefenseBridge {
                     }
                 }
             }
-            case BUILDING -> tickBuild(mc);
+            case EQUIPPING -> tickEquip(mc);\n            case BUILDING -> tickBuild(mc);
             case FLEEING -> tickFlee(mc);
             case FLEE_WAIT -> {
                 if (threat != null && now - lastMoveAt >= FLEE_RETRY_MS) beginFlee(mc, threat.x(), threat.z());
@@ -426,7 +434,7 @@ public final class KurumiDefenseBridge {
 
     public static void cancel() {
         KurumiGotoBridge.cancel();
-        if (mode == Mode.BUILDING || mode == Mode.RETURNING || mode == Mode.FLEEING) BaritoneBridge.stop();
+        if (mode == Mode.BUILDING || mode == Mode.EQUIPPING || mode == Mode.RETURNING || mode == Mode.FLEEING) BaritoneBridge.stop();
         restoreEquipment();
         mode = Mode.IDLE;
         clearSince = 0;
