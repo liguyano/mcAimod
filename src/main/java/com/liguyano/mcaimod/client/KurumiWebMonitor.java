@@ -303,7 +303,7 @@ public final class KurumiWebMonitor {
         RECENT_LOG.add(value);
         addEvent(pending != null ? pending : current, value);
     }
-    private static synchronized String snapshot() {
+    private static synchronized JsonObject logSnapshot() {
         JsonObject o = new JsonObject();
         o.add("current", current == null ? com.google.gson.JsonNull.INSTANCE : current.json());
         o.add("pending", pending == null ? com.google.gson.JsonNull.INSTANCE : pending.json());
@@ -313,6 +313,11 @@ public final class KurumiWebMonitor {
         JsonArray recentLog = new JsonArray();
         for (String line : RECENT_LOG.entries()) recentLog.add(line);
         o.add("recentLog", recentLog);
+        return o;
+    }
+    private static String snapshot() {
+        // Never acquire the WebActions lock while holding the monitor lock.
+        JsonObject o = logSnapshot();
         o.add("controls", KurumiWebActions.status());
         return o.toString();
     }
@@ -446,7 +451,7 @@ public final class KurumiWebMonitor {
                 exchange.sendResponseHeaders(200, bytes.length);
                 try (var out = exchange.getResponseBody()) { out.write(bytes); }
             });
-            server.setExecutor(Executors.newSingleThreadExecutor(r -> {
+            server.setExecutor(Executors.newFixedThreadPool(4, r -> {
                 Thread t = new Thread(r, "Kurumi-Web-Monitor");
                 t.setDaemon(true);
                 return t;
@@ -783,10 +788,14 @@ public final class KurumiWebMonitor {
           document.getElementById('skillFeedback').textContent='表单已清空';
         });
         document.getElementById('refreshSkillsBtn').addEventListener('click',loadSkills);
+        let refreshing=false;
         async function refresh(){
-          
+          if(refreshing)return;
+          refreshing=true;
+          const controller=new AbortController();
+          const timeout=setTimeout(()=>controller.abort(),8000);
           try{
-            const response=await fetch('/api/status',{headers:authHeaders(),cache:'no-store'});
+            const response=await fetch('/api/status',{headers:authHeaders(),cache:'no-store',signal:controller.signal});
             
             if(!response.ok)throw Error(response.status);
             const data=await response.json();
@@ -813,7 +822,7 @@ public final class KurumiWebMonitor {
             document.getElementById('connection').textContent='已连接 · 每秒刷新';
           }catch(e){
             document.getElementById('connection').textContent='监测刷新失败：'+String(e.message||e);
-          }
+          }finally{clearTimeout(timeout);refreshing=false;}
         }
 
         async function submit(path,body,feedback){
