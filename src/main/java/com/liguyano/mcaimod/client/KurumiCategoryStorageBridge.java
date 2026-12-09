@@ -203,6 +203,14 @@ public final class KurumiCategoryStorageBridge {
 
     private static void skipContainer(String reason) {
         BaritoneBridge.stop();
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null && KurumiContainerSupport.isStorageMenu(mc, mc.player.containerMenu)) {
+            mc.player.closeContainer();
+            pendingSkipReason = reason;
+            phase = Phase.WAIT_CLOSE;
+            phaseStartedAt = System.currentTimeMillis();
+            return;
+        }
         JsonObject entry = new JsonObject();
         entry.addProperty("x", current.getX()); entry.addProperty("y", current.getY()); entry.addProperty("z", current.getZ());
         entry.addProperty("status", "skipped"); entry.addProperty("reason", reason);
