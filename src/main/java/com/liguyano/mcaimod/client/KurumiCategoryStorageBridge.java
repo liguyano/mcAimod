@@ -24,7 +24,7 @@ import java.util.Map;
  * category matching, depositing and verification are handled locally.
  */
 public final class KurumiCategoryStorageBridge {
-    private enum Phase { NAVIGATE, WAIT_MENU, WAIT_TRANSFER }
+    private enum Phase { NAVIGATE, WAIT_MENU, WAIT_TRANSFER, WAIT_CLOSE }
     private static final int HORIZONTAL_RADIUS = 48;
     private static final int VERTICAL_RADIUS = 24;
     private static final int MAX_CONTAINERS = 64;
@@ -52,6 +52,7 @@ public final class KurumiCategoryStorageBridge {
     private static long startedAt, phaseStartedAt;
     private static int inventoryBefore, transferExpected;
     private static boolean transferCallAccepted;
+    private static String pendingSkipReason = "";
     private static int containersChecked, containersUsed;
     private static final JsonArray itemReports = new JsonArray();
     private static final JsonArray containerReports = new JsonArray();
@@ -240,7 +241,9 @@ public final class KurumiCategoryStorageBridge {
                 }
                 if (!compatible) {
                     mc.player.closeContainer();
-                    skipContainer("已有其他类别物品，保持分类隔离");
+                    pendingSkipReason = "已有其他类别物品，保持分类隔离";
+                    phase = Phase.WAIT_CLOSE;
+                    phaseStartedAt = now;
                     return;
                 }
                 ItemTask task = items.get(itemIndex);
@@ -257,7 +260,9 @@ public final class KurumiCategoryStorageBridge {
                 transferCallAccepted = transfer.success();
                 if (!transferCallAccepted) {
                     if (KurumiContainerSupport.isStorageMenu(mc, mc.player.containerMenu)) mc.player.closeContainer();
-                    skipContainer("存放未被接受：" + transfer.message());
+                    pendingSkipReason = "存放未被接受：" + transfer.message();
+                    phase = Phase.WAIT_CLOSE;
+                    phaseStartedAt = now;
                     return;
                 }
                 JsonObject container = new JsonObject();
@@ -268,6 +273,14 @@ public final class KurumiCategoryStorageBridge {
                 containerReports.add(container);
                 phase = Phase.WAIT_TRANSFER;
                 phaseStartedAt = now;
+            }
+            case WAIT_CLOSE -> {
+                if (mc.player.containerMenu == mc.player.inventoryMenu) {
+                    skipContainer(pendingSkipReason);
+                    pendingSkipReason = "";
+                } else if (now - phaseStartedAt > 5000L) {
+                    finishWithError("关闭上一个容器超时");
+                }
             }
             case WAIT_TRANSFER -> {
                 ItemTask task = items.get(itemIndex);
@@ -319,7 +332,7 @@ public final class KurumiCategoryStorageBridge {
     private static BlockPos accessible(BlockPos box) {
         Minecraft mc = Minecraft.getInstance();
         BlockPos best = null;
-        double distance = Double.POSITIVE_INFINITY;
+        double bestDistance = Double.POSITIVE_INFINITY;
         for (Direction side : Direction.Plane.HORIZONTAL) {
             for (int dy = -1; dy <= 1; dy++) {
                 BlockPos pos = box.relative(side).offset(0, dy, 0);
@@ -362,7 +375,11 @@ public final class KurumiCategoryStorageBridge {
                 || p.endsWith("_leaves") || p.equals("stick") || p.equals("bamboo") || p.equals("bamboo_block")
                 || p.equals("mangrove_roots") || p.equals("rooted_dirt"))
             return "wood";
-        if (p.endsWith("_ingot") || p.startsWith("raw_") || p.endsWith("_nugget")
+        if (p.equals("redstone") || p.equals("repeater") || p.equals("comparator") || p.equals("piston")
+                || p.equals("sticky_piston") || p.equals("observer") || p.equals("hopper")
+                || p.equals("dispenser") || p.equals("dropper") || p.equals("lever") || p.equals("redstone_torch")
+                || p.equals("target") || p.equals("daylight_detector")) return "redstone";
+        if (p.endsWith("_ore") || p.endsWith("_ingot") || p.startsWith("raw_") || p.endsWith("_nugget")
                 || p.equals("diamond") || p.equals("emerald") || p.equals("coal") || p.equals("charcoal")
                 || p.equals("lapis_lazuli") || p.equals("redstone") || p.equals("quartz")
                 || p.equals("amethyst_shard") || p.equals("ancient_debris") || p.equals("netherite_scrap")
@@ -379,11 +396,6 @@ public final class KurumiCategoryStorageBridge {
                 || p.equals("magma_cream") || p.equals("leather") || p.equals("feather")
                 || p.equals("rabbit_hide") || p.equals("prismarine_shard") || p.equals("prismarine_crystals"))
             return "mob_drops";
-        if (p.equals("redstone") || p.equals("repeater") || p.equals("comparator") || p.equals("piston")
-                || p.equals("sticky_piston") || p.equals("observer") || p.equals("hopper")
-                || p.equals("dispenser") || p.equals("dropper") || p.equals("lever") || p.equals("redstone_torch")
-                || p.equals("target") || p.equals("daylight_detector"))
-            return "redstone";
         if (p.endsWith("_stairs") || p.endsWith("_slab") || p.endsWith("_wall") || p.endsWith("_fence")
                 || p.endsWith("_door") || p.endsWith("_trapdoor") || p.endsWith("_button")
                 || p.endsWith("_pressure_plate") || p.endsWith("_glass") || p.endsWith("_wool")
