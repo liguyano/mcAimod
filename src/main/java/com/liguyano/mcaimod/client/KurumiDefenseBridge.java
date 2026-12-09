@@ -408,7 +408,8 @@ public final class KurumiDefenseBridge {
                     }
                 }
             }
-            case EQUIPPING -> tickEquip(mc);\n            case BUILDING -> tickBuild(mc);
+            case EQUIPPING -> tickEquip(mc);
+            case BUILDING -> tickBuild(mc);
             case FLEEING -> tickFlee(mc);
             case FLEE_WAIT -> {
                 if (threat != null && now - lastMoveAt >= FLEE_RETRY_MS) beginFlee(mc, threat.x(), threat.z());
