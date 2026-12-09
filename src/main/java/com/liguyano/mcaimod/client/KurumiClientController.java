@@ -403,6 +403,9 @@ public final class KurumiClientController {
                 .then(LiteralArgumentBuilder.<CommandSourceStack>literal("off").executes(context -> {
                     enabled = false;
                     autoFarmEnabled = false;
+                    fleeingUntil = 0;
+                    survivalRecovery = null;
+                    KurumiDefenseBridge.cancel();
                     persistSwitches();
                     generation++;
                     requestInFlight = false;
@@ -448,6 +451,9 @@ public final class KurumiClientController {
                         }))
                         .then(LiteralArgumentBuilder.<CommandSourceStack>literal("off").executes(context -> {
                             autoFarmEnabled = false;
+                            fleeingUntil = 0;
+                            survivalRecovery = null;
+                            KurumiDefenseBridge.cancel();
                             persistSwitches();
                             notice("已禁止公共聊天触发农作。");
                             return 1;
