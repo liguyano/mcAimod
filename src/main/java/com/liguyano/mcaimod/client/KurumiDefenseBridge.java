@@ -161,6 +161,10 @@ public final class KurumiDefenseBridge {
         List<BlockPos> compact = layout(center, false);
         List<BlockPos> fullMissing = missingTargets(mc, full);
         List<BlockPos> compactMissing = missingTargets(mc, compact);
+        if (allCovered(mc, full) || allCovered(mc, compact)) {
+            mode = Mode.SAFE_WAIT;
+            return true;
+        }
         int selectedSlot = -1;
         boolean useFull = false;
         for (int i = 0; i < 36; i++) {
@@ -242,6 +246,13 @@ public final class KurumiDefenseBridge {
             result.add(center.above(2).immutable());
         }
         return result;
+    }
+
+    private static boolean allCovered(Minecraft mc, List<BlockPos> layout) {
+        for (BlockPos pos : layout) {
+            if (!mc.level.hasChunkAt(pos) || !isFullCube(mc, mc.level.getBlockState(pos), pos)) return false;
+        }
+        return true;
     }
 
     private static List<BlockPos> missingTargets(Minecraft mc, List<BlockPos> layout) {
