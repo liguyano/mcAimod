@@ -89,7 +89,7 @@ public final class KurumiToolRegistry {
         add("list_remembered_blocks()", "memory", "列出地点");
         add("get_remembered_block_at(index)", "memory", "指定记忆索引");
         add("take_from_memory(name,item_id,count)", "container", "从记忆箱子取物");
-        add("take_from_nearby_chests(item_id,quantity) / take_from_nearby_chests(x,y,z,item_id,quantity)", "container", "从箱子取指定物品时优先使用两参数形式，以当前位置为中心自动逐个搜索并取出指定数量；无需知道箱子位置。仅指定搜索区域时使用五参数形式");
+        add("take_from_nearby_chests(item_id,quantity) / take_from_nearby_chests(x,y,z,item_id,quantity)", "container", "未指定地点时用两参数形式，原地搜索附近箱子；明确指定地点或坐标时先前往该地点，再以该地点为中心搜索箱子，使用五参数形式");
         add("observe(value1,value2,...)", "observe", "一次交还最多7项观察结果给模型；可混合至多一张 screenshot() 截图；单参数兼容旧用法");
         add("talk(message)", "observe", "向公屏发言");
     }
