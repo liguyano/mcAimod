@@ -22,7 +22,7 @@ import java.util.List;
 /** Owner-configured safe-place return, emergency shelter, and bounded fallback flee. */
 public final class KurumiDefenseBridge {
     private enum Mode { IDLE, RETURNING, EQUIPPING, BUILDING, SAFE_WAIT, FLEEING, FLEE_WAIT }
-    private static final double SAFE_RETURN_RADIUS = 64.0;
+    private static final double SAFE_RETURN_RADIUS = 128.0;
     private static final double SAFE_RETURN_VERTICAL = 32.0;
     private static final long CLEAR_CONFIRM_MS = 4_000L;
     private static final long FLEE_RETRY_MS = 8_000L;
