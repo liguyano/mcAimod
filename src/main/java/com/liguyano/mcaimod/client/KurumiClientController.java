@@ -153,6 +153,7 @@ public final class KurumiClientController {
         KurumiBedShortcut.install();
         KurumiChestBridge.install();
         KurumiCategoryStorageBridge.install();
+        KurumiRepairBridge.install();
         KurumiInteractionBridge.install();
         KurumiVillagerTradeBridge.install();
         KurumiBlockBreakingBridge.install();
@@ -980,6 +981,10 @@ public final class KurumiClientController {
         }
         if (input.contains("村民") || input.contains("交易")) {
             guide.append("\n").append("村民交易工具：只查看报价用 villager_trade([profession])，不会购买。主人指定要买的物品时用 trade_for(\"minecraft:item_id\"[,数量])，例如 trade_for(\"minecraft:diamond\", 4)。它会按距离逐个前往32格内村民，检查交易结果栏的物品；只有目标产物匹配、未缺货、背包材料足够且有空间才执行交易。默认购买一次，数量参数表示想获得的目标物品数量，达到后停止。没有匹配则继续下一个村民，全部找完如实报告。主人要求出售物品换绿宝石时，未指定地点直接调用 sell_all(\"minecraft:item_id\")，在当前位置附近自动逐个交易；明确指定交易所/市场等地点时，先 get_remembered_block(地点名称)，再 goto(地点坐标)，抵达后调用 sell_all(\"minecraft:item_id\")。禁止先 scan_villagers 再由 LLM 对每个村民单独 goto。若地点未保存，询问主人位置，不得编造坐标。");
+            matched = true;
+        }
+        if (input.contains("修复") || input.contains("补") || input.contains("坑") || input.contains("火柴盒") || input.contains("房子") || input.contains("苦力怕") || input.contains("建筑")) {
+            guide.append("\\n").append("附近自动修复：repair_nearby([radius]) 同时检测苦力怕坑洞和简单建筑缺块；repair_craters([radius]) 只填补露天浅坑；repair_structures([radius]) 只修补周围墙壁、屋顶、地板等明显的单方块缺口。半径默认8格，允许4到12格。底层只扫描已加载区域，最多修补48个目标，只使用背包已有的对应方块，不会破坏方块、不会垫脚，也不会把门窗等缺少明显邻接证据的开口擅自封死。执行后必须读取修复报告，区分修复成功、材料不足和无法到达。");
             matched = true;
         }
         if (input.contains("箱") || input.contains("仓库") || input.contains("容器") || input.contains("背包") || input.contains("拿取") || input.contains("取出") || input.contains("放入") || input.contains("物品") || input.contains("存放")) {
