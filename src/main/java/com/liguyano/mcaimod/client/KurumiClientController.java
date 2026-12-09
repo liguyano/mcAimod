@@ -106,18 +106,12 @@ public final class KurumiClientController {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
 
-        // Strategy A: never engage or run toward an ally; move directly away from the threat.
-        int[] target = KurumiSurvivalPolicy.fleeTarget(
-                mc.player.getX(), mc.player.getZ(), threatX, threatZ);
-        var movement = BaritoneBridge.gotoCoordinates(
-                target[0], mc.player.blockPosition().getY(), target[1]);
-        KurumiWebMonitor.log("生存紧急中断：" + reason + "；优先逃跑，" + movement.message());
-        if (mc.getConnection() != null) KurumiSpeech.say(!movement.success()
-                ? "ご主人さまっ、危険を見つけました！ 逃げ道を探していますっ！"
-                : "ご主人さまっ、近くに危険なモンスターがいます！ 先に離れますねっ！", "fear");
+        // Owner-selected safe location first; if it is unavailable/far, use a temporary block shelter when unarmed.
         survivalRecovery = hadTask && profile != null && sender != null
                 ? new SurvivalRecovery(profile, conversation, sender, original, now, step) : null;
-        fleeingUntil = movement.success() ? now + 12_000 : now + 2_000;
+        KurumiDefenseBridge.start(threatX, threatZ, reason);
+        fleeingUntil = now + 1_000;
+        KurumiWebMonitor.log("生存紧急中断：" + reason + "；进入安全地点/临时掩体防御流程");
     }
 
     private static boolean containsPlayerAttack(List<KurumiTaskPlanner.Statement> statements) {
@@ -228,6 +222,7 @@ public final class KurumiClientController {
         KurumiItemUseBridge.cancel();
         KurumiTakeAllBridge.cancel();
         KurumiScreenshotBridge.reset();
+        KurumiDefenseBridge.cancel();
         KurumiSurvivalBridge.reset();
     }
 
@@ -236,6 +231,7 @@ public final class KurumiClientController {
         KurumiAgentToolServer.invalidatePending();
         KurumiAgentProcess.stop();
         fleeingUntil = 0;
+        KurumiDefenseBridge.cancel();
         survivalRecovery = null;
         // Invalidate in-flight AI callbacks before releasing any executor state.
         generation++;
@@ -277,39 +273,17 @@ public final class KurumiClientController {
         KurumiWaterSurvivalBridge.tick(enabled);
         KurumiSurvivalBridge.tick(enabled && autoFarmEnabled);
         if (fleeingUntil != 0) {
-            long now = System.currentTimeMillis();
-            if (now < fleeingUntil) return;
-
-            // Do not stop at an arbitrary timer if hostiles are still nearby.
-            // Keep the same emergency episode (and preserve the interrupted task)
-            // until the clear radius is actually free of hostile mobs.
-            KurumiSurvivalBridge.ThreatPosition remaining =
-                    KurumiSurvivalBridge.nearestHostile(KurumiSurvivalPolicy.FLEE_CLEAR_RADIUS);
-            if (remaining != null) {
-                Minecraft mc = Minecraft.getInstance();
-                if (mc.player != null) {
-                    int[] target = KurumiSurvivalPolicy.fleeTarget(
-                            mc.player.getX(), mc.player.getZ(), remaining.x(), remaining.z());
-                    var movement = BaritoneBridge.gotoCoordinates(
-                            target[0], mc.player.blockPosition().getY(), target[1]);
-                    fleeingUntil = movement.success() ? now + 8_000 : now + 2_000;
-                    KurumiWebMonitor.log("逃跑检查：仍有敌对生物 " + remaining.name()
-                            + " 位于解除警戒范围内，继续撤离；" + movement.message());
-                    return;
-                }
-            }
-
+            KurumiDefenseBridge.tick();
+            if (KurumiDefenseBridge.active()) return;
             fleeingUntil = 0;
             BaritoneBridge.stop();
-            Minecraft mc = Minecraft.getInstance();
-            if (mc.getConnection() != null) KurumiSpeech.say("ご主人さまっ！ 周囲の危険が遠ざかりましたっ。");
             SurvivalRecovery recovery = survivalRecovery;
             survivalRecovery = null;
             if (recovery != null && autoFarmEnabled && enabled) {
                 List<ChatMessage> messages = new ArrayList<>(recovery.conversation());
-                messages.add(new ChatMessage("user", "紧急生存中断：Kurumi 检测到附近敌对生物或受到攻击，本地已立即取消原任务"
-                        + "并持续撤离，直到周围16格范围内没有已加载的敌对生物。"
-                        + "请先观察环境和生命值，再决定能否恢复原任务：" + recovery.originalRequest()));
+                messages.add(new ChatMessage("user", "紧急生存中断：Kurumi 已返回主人设置的安全地点、完成临时掩体或成功撤离；"
+                        + "附近敌对生物已连续一段时间不在警戒范围内。请先观察环境和生命值，再决定能否恢复原任务："
+                        + recovery.originalRequest()));
                 requestInFlight = true;
                 activeSender = recovery.sender();
                 runAgent(recovery.profile(), messages, recovery.sender(),
@@ -533,6 +507,8 @@ public final class KurumiClientController {
         String senderNameForMemory = minecraft.getConnection().getPlayerInfo(event.getSender()) == null
                 ? "" : minecraft.getConnection().getPlayerInfo(event.getSender()).getProfile().name();
         boolean isOwner = "SekaiSaionji".equals(senderNameForMemory);
+        // The owner can set or clear the persistent safe location even while an agent task is busy.
+        if (isOwner && KurumiDefenseBridge.handleOwnerMessage(message)) return;
         // The owner can interrupt busy tasks and model requests, bypassing cooldown and gate.
         if (isOwner && ("停止".equals(message.strip()) || "stop".equalsIgnoreCase(message.strip()))) {
             BaritoneBridge.Result result = stopAll();
