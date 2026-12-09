@@ -151,6 +151,13 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     // Minecraft supplies Gson at runtime; plain JUnit launches need it explicitly.
     testImplementation 'com.google.code.gson:gson:2.13.2'
+    // Optional JEI integration; use the supplied local jar if requested, otherwise Maven.
+    if (project.hasProperty('jeiJar')) {
+        compileOnly files(project.property('jeiJar'))
+    } else {
+        compileOnly('mezz.jei:jei-26.2-neoforge:30.29.0.199') { transitive = false }
+    }
+
     // Example optional mod dependency with JEI
     // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime
     // compileOnly "mezz.jei:jei-${mc_version}-common-api:${jei_version}"

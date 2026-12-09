@@ -64,10 +64,22 @@ public final class KurumiClientController {
                 || KurumiFishingBridge.busy() || KurumiLongTaskBridge.busy();
     }
 
+    /** True while the emergency flee episode is active, including its final tick. */
+    static boolean isFleeing() { return fleeingUntil != 0; }
+
     /** Called synchronously by the local damage watcher; never waits for a model response. */
     static void onSurvivalAttack(double attackerX, double attackerZ) {
+        beginSurvivalFlee(attackerX, attackerZ, "受到攻击");
+    }
+
+    /** Called by the local hostile-mob scanner before Kurumi has taken damage. */
+    static void onSurvivalThreat(double threatX, double threatZ, String threatName) {
+        beginSurvivalFlee(threatX, threatZ, "发现靠近的敌对生物 " + threatName);
+    }
+
+    private static void beginSurvivalFlee(double threatX, double threatZ, String reason) {
         long now = System.currentTimeMillis();
-        if (now - lastSurvivalAttack < 8_000) return;
+        if (now - lastSurvivalAttack < 8_000 || fleeingUntil != 0) return;
         lastSurvivalAttack = now;
         AwaitedStage stage = awaitedStage;
         QuickStage quick = quickStage;
@@ -80,7 +92,7 @@ public final class KurumiClientController {
             original = quick.skill().title();
             sender = quick.sender();
             conversation.add(new ChatMessage("user", "原快捷技能：" + quick.skill().title()
-                    + "\n技能代码：\n" + quick.skill().code()));
+                    + "\\n技能代码：\\n" + quick.skill().code()));
         }
         if (profile == null && sender != null) {
             try { profile = ModelProfiles.load(FMLPaths.CONFIGDIR.get()
@@ -93,28 +105,13 @@ public final class KurumiClientController {
         KurumiSurvivalBridge.reset();
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return;
-        List<KurumiSurvivalPolicy.NearbyPlayer> players = new ArrayList<>();
-        for (var other : mc.level.players()) {
-            if (other.getUUID().equals(mc.player.getUUID()) || !other.isAlive()) continue;
-            // Never seek help from the player who just attacked Kurumi.
-            boolean isAttacker = Math.hypot(other.getX() - attackerX, other.getZ() - attackerZ) < 1.5;
-            players.add(new KurumiSurvivalPolicy.NearbyPlayer(
-                    other.getGameProfile().name(), other.getX(), other.getZ(), isAttacker));
-        }
-        var ally = KurumiSurvivalPolicy.selectAlly(mc.player.getX(), mc.player.getZ(), players);
-        int[] target = ally == null
-                ? KurumiSurvivalPolicy.fleeTarget(mc.player.getX(), mc.player.getZ(), attackerX, attackerZ)
-                : KurumiSurvivalPolicy.towardAlly(mc.player.getX(), mc.player.getZ(), ally);
-        var movement = BaritoneBridge.gotoCoordinates(target[0], mc.player.blockPosition().getY(), target[1]);
-        String direction = ally == null ? "远离攻击者" : "向玩家 " + ally.name() + " 靠近";
-        KurumiWebMonitor.log("受到攻击，紧急逃离（" + direction + "）：" + movement.message());
-        if (mc.getConnection() != null) KurumiSpeech.say(!movement.success()
-                ? "ご主人さまっ、攻撃されちゃいました！ お仕事は止めたけど、逃げ道が見つかりませんっ！"
-                : ally != null ? ally.name() + "さん、助けてくださいっ！ なにかに襲われています〜！"
-                : "ご主人さま〜！ 襲われちゃったので、まず逃げますねっ！", "fear");
+
+        // Owner-selected safe location first; if it is unavailable/far, use a temporary block shelter when unarmed.
         survivalRecovery = hadTask && profile != null && sender != null
                 ? new SurvivalRecovery(profile, conversation, sender, original, now, step) : null;
-        fleeingUntil = movement.success() ? now + 12_000 : now;
+        KurumiDefenseBridge.start(threatX, threatZ, reason);
+        fleeingUntil = now + 1_000;
+        KurumiWebMonitor.log("生存紧急中断：" + reason + "；进入安全地点/临时掩体防御流程");
     }
 
     private static boolean containsPlayerAttack(List<KurumiTaskPlanner.Statement> statements) {
@@ -149,7 +146,10 @@ public final class KurumiClientController {
         KurumiTpaBridge.install();
         KurumiBedShortcut.install();
         KurumiChestBridge.install();
+        KurumiCategoryStorageBridge.install();
+        KurumiRepairBridge.install();
         KurumiInteractionBridge.install();
+        KurumiVillagerTradeBridge.install();
         KurumiBlockBreakingBridge.install();
         KurumiAutoCraftBridge.install();
         KurumiPickupBridge.install();
@@ -207,6 +207,7 @@ public final class KurumiClientController {
         KurumiBedShortcut.resetWorld();
         KurumiChestBridge.cancel();
         KurumiInteractionBridge.cancel();
+        KurumiVillagerTradeBridge.cancel();
         KurumiBlockBreakingBridge.cancel();
         KurumiAutoCraftBridge.cancel();
         KurumiPickupBridge.cancel();
@@ -221,6 +222,7 @@ public final class KurumiClientController {
         KurumiItemUseBridge.cancel();
         KurumiTakeAllBridge.cancel();
         KurumiScreenshotBridge.reset();
+        KurumiDefenseBridge.cancel();
         KurumiSurvivalBridge.reset();
     }
 
@@ -229,6 +231,7 @@ public final class KurumiClientController {
         KurumiAgentToolServer.invalidatePending();
         KurumiAgentProcess.stop();
         fleeingUntil = 0;
+        KurumiDefenseBridge.cancel();
         survivalRecovery = null;
         // Invalidate in-flight AI callbacks before releasing any executor state.
         generation++;
@@ -254,6 +257,7 @@ public final class KurumiClientController {
         KurumiBedShortcut.cancel();
         KurumiChestBridge.cancel();
         KurumiInteractionBridge.cancel();
+        KurumiVillagerTradeBridge.cancel();
         KurumiBlockBreakingBridge.cancel();
         KurumiAutoCraftBridge.cancel();
         KurumiPickupBridge.cancel();
@@ -269,18 +273,17 @@ public final class KurumiClientController {
         KurumiWaterSurvivalBridge.tick(enabled);
         KurumiSurvivalBridge.tick(enabled && autoFarmEnabled);
         if (fleeingUntil != 0) {
-            if (System.currentTimeMillis() < fleeingUntil) return;
+            KurumiDefenseBridge.tick();
+            if (KurumiDefenseBridge.active()) return;
             fleeingUntil = 0;
             BaritoneBridge.stop();
-            Minecraft mc = Minecraft.getInstance();
-            if (mc.getConnection() != null) KurumiSpeech.say("ご主人さまっ！ 危ないところから離れましたっ。次はどうしましょう？");
             SurvivalRecovery recovery = survivalRecovery;
             survivalRecovery = null;
             if (recovery != null && autoFarmEnabled && enabled) {
                 List<ChatMessage> messages = new ArrayList<>(recovery.conversation());
-                messages.add(new ChatMessage("user", "紧急生存中断：Kurumi 受到生物攻击，本地已立即取消原任务"
-                        + "并执行约20格逃离，无须重新执行已完成动作。当前是否安全尚未确认。"
-                        + "请先观察环境和生命值，再决定能否恢复原任务：" + recovery.originalRequest()));
+                messages.add(new ChatMessage("user", "紧急生存中断：Kurumi 已返回主人设置的安全地点、完成临时掩体或成功撤离；"
+                        + "附近敌对生物已连续一段时间不在警戒范围内。请先观察环境和生命值，再决定能否恢复原任务："
+                        + recovery.originalRequest()));
                 requestInFlight = true;
                 activeSender = recovery.sender();
                 runAgent(recovery.profile(), messages, recovery.sender(),
@@ -400,6 +403,9 @@ public final class KurumiClientController {
                 .then(LiteralArgumentBuilder.<CommandSourceStack>literal("off").executes(context -> {
                     enabled = false;
                     autoFarmEnabled = false;
+                    fleeingUntil = 0;
+                    survivalRecovery = null;
+                    KurumiDefenseBridge.cancel();
                     persistSwitches();
                     generation++;
                     requestInFlight = false;
@@ -445,6 +451,9 @@ public final class KurumiClientController {
                         }))
                         .then(LiteralArgumentBuilder.<CommandSourceStack>literal("off").executes(context -> {
                             autoFarmEnabled = false;
+                            fleeingUntil = 0;
+                            survivalRecovery = null;
+                            KurumiDefenseBridge.cancel();
                             persistSwitches();
                             notice("已禁止公共聊天触发农作。");
                             return 1;
@@ -496,7 +505,7 @@ public final class KurumiClientController {
 
     private static void onPlayerChat(ClientChatReceivedEvent.Player event) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (!enabled || minecraft.player == null || minecraft.getConnection() == null) return;
+        if (minecraft.player == null || minecraft.getConnection() == null) return;
         if (minecraft.player.getUUID().equals(event.getSender())) return;
         String message = event.getPlayerChatMessage().signedContent();
         // An explicit '=' prefix opts out of Kurumi handling, including owner auto-address.
@@ -504,6 +513,9 @@ public final class KurumiClientController {
         String senderNameForMemory = minecraft.getConnection().getPlayerInfo(event.getSender()) == null
                 ? "" : minecraft.getConnection().getPlayerInfo(event.getSender()).getProfile().name();
         boolean isOwner = "SekaiSaionji".equals(senderNameForMemory);
+        // Safe-place configuration is a local owner setting and remains available when chat automation is off.
+        if (isOwner && KurumiDefenseBridge.handleOwnerMessage(message)) return;
+        if (!enabled) return;
         // The owner can interrupt busy tasks and model requests, bypassing cooldown and gate.
         if (isOwner && ("停止".equals(message.strip()) || "stop".equalsIgnoreCase(message.strip()))) {
             BaritoneBridge.Result result = stopAll();
@@ -731,6 +743,7 @@ public final class KurumiClientController {
                         + "talk(\\\"文本\\\") 公屏发言。"
                         + "过来与跟随不可混淆，使用当前发言者真实玩家名。"
                         + "采集/物品：mine、farm、collect_and_store、pickup、pickup_all、pickup_item_all、"
+                         + "pickup(item_id,count)、pickup_all() 与 pickup_item_all(item_id) 的拾取寻路都必须禁止 Baritone allowPlace，绝不垫脚、搭桥或放置方块；pickup(item_id,count) 必须等背包确认增加到请求数量后才算完成；批量拾取会对开始时48格扫描范围内的掉落物逐个调用 Baritone 寻路。任务持续检查掉落物是否消失、寻路是否结束；目标被拾取后自动切换下一个，全部处理完或无法接近时结束，并读取拾取报告后再自然回复主人。不要把已发送寻路命令当成拾取成功。"
                         + "drop、drop_all、drop_item_all、chest_open、chest_take、chest_put、"
                         + "chest_take_all、chest_put_all、chest_put_item_all、"
                         + "craft_open、equip_armor、equip_main_hand、chain_on、chain_off。"
@@ -757,6 +770,7 @@ public final class KurumiClientController {
                         + "绝不可用猜测交互来代替明确授权。"
                         + "interact(\\\"minecraft:oak_boat\\\") 尝试与附近船实体交互上船；"
                         + "interact(\\\"minecraft:villager\\\") 尝试与村民实体交互。"
+                        + "查看村民交易报价时调用 villager_trade([profession])，该函数只读不购买。主人指定想买什么物品时，必须调用 trade_for(item[,quantity])：在32格内按距离从近到远扫描已加载村民，逐个前往并检查所有交易报价；只有当报价结果物品匹配目标、交易未缺货、背包材料足够且有产物空间时才自动购买。默认购买一次（目标产物数量1），可选数量参数1到64；购买达到目标数量后立即停止。没有匹配报价就继续找下一位；找遍后汇报检查数量、获得数量及缺少材料/缺货情况。如果结果包含 emerald_shortage_detected=true，必须明确告诉主人绿宝石不足，并结合 emeralds_available_at_start 与 emeralds_missing_for_matching_offer 说明当前数量和至少还差多少；如果绿宝石为0，要明确说明身上没有绿宝石。不要使用固定话术或模板句，像正常聊天一样由LLM自然组织表达。物品参数优先使用 minecraft:item_id，也支持当前客户端语言的物品显示名称。不得把交易输入物品误认为产物，不得购买不匹配的商品。主人要求出售背包物品换绿宝石时，若未指定地点，直接调用 sell_all(item)，例如 sell_all(\"minecraft:stick\")，它会在当前位置32格内按距离逐个检查村民并自动交易，禁止先调用 scan_villagers 再逐个 goto。若主人明确说“去交易所/市场/仓库卖”等地点，先调用 get_remembered_block(地点名称) 读取已保存地点；找到后 goto(pos.x,pos.y,pos.z)，确认抵达后再调用 sell_all(item)，此时只扫描该地点附近村民。若地点记忆不存在，不得猜坐标，应询问主人该地点位置并用 remember_block 保存。sell_all 的完成报告是 JSON，包含 sold_item、sold_count（按每次已确认交易的报价成本精确累计，不按输入槽整叠数量估算）、emeralds_earned、remaining_item_count、villagers_inspected、summary。必须把这些实际字段交还给主人；若伪代码写 sale = sell_all(\"minecraft:stick\")，可直接读取 sale.sold_count、sale.emeralds_earned、sale.remaining_item_count、sale.villagers_inspected，也可读取 sale.data 中的原始报告。不要把购买函数 trade_for 与出售函数 sell_all 混淆。"
                         + "scan_nearby_entities() 返回每个实体的 uuid，可用 interact(\"corpse:corpse\",\"UUID\") 精确交互尸体。"
                         + "找尸体等可能消失或有多个同类的目标时：先扫描得到坐标和UUID，goto 到附近后必须重新"
                         + "observe(scan_nearby_entities()) 让你验证原 UUID 是否还存在；若消失则重新选择目标，"
@@ -809,6 +823,8 @@ public final class KurumiClientController {
                         + "get_remembered_block_at(i)、i = i + 1 遍历；记忆不等于方块仍然存在。"
                         + "取物：take_from_memory(\\\"chest_1\\\",\\\"minecraft:diamond\\\",4)，"
                         + "会回到记忆的指定箱子并读取服务器同步菜单，不会误取最近的其他箱子。"
+                        + "从箱子取指定物品时优先直接调用 take_from_nearby_chests(item_id,quantity)，由底层以 Kurumi 当前坐标为中心搜索，无需先查询位置、搜索箱子或询问箱子坐标。只有主人指定其他搜索区域时才使用 take_from_nearby_chests(x,y,z,item_id,quantity)。以搜索中心，在水平24格、垂直6格的已加载区域内按距离逐个检查最多24个普通箱子，只取所需数量；任务完成后结构化结果会交还给你，包含实际获得数量、缺少数量和跳过的箱子。"
+                        + "制作普通工作台物品优先使用 craft(item_id,quantity)：本地查询服务器同步配方并检查背包；材料不足时返回具体缺料数据，不会自动从箱子取物；材料充足时自动寻找附近工作台、寻路、打开并制作，最后验证产物。不要逐格手动操作工作台来完成普通配方。"
                         + "搜索和取出是独立操作，不要假定已找到物品。"
                         + "危险的全部丢弃/全部取放及玩家攻击仅在主人明确要求时执行；不要攻击主人。"
                         + "farm 参数4至32只表示命令请求，启动成功不代表收获完成。"));
@@ -926,7 +942,7 @@ public final class KurumiClientController {
         conversation.addAll(HISTORY.getOrDefault(sender, List.of()));
         String senderName = minecraft.getConnection().getPlayerInfo(sender) == null ? "未知" : minecraft.getConnection().getPlayerInfo(sender).getProfile().name();
         conversation.add(new ChatMessage("system",
-                "执行前澄清规则：若原木品种、数量、目标工作台或箱子等关键信息不确定，"
+                "执行前澄清规则：若原木品种、数量或用户明确要求的特定目标等关键信息不确定（普通附近取物无需指定箱子位置，普通合成无需指定工作台位置），"
                 + "且不能从本次对话历史、已保存记忆和游戏观察中唯一确定，"
                 + "不要自行猜测或选择默认值、不要先发出任何执行动作。"
                 + "此时只返回 JSON {\"type\":\"clarify\",\"question\":\"一条简短具体的问题\"}，"
@@ -946,8 +962,16 @@ public final class KurumiClientController {
             guide.append("\n").append("实体与尸体：scan_nearby_entities() 返回 {success,tool,entities}；success 表示扫描调用成功，entities 为按距离排序的列表，每项有 type/uuid/x/y/z。直接 for e in scan.entities 遍历。找最近的 corpse:corpse，记录 UUID；goto 到附近后重新扫描确认 UUID，interact(\"corpse:corpse\",uuid) 精确交互；inspect_container() 检查界面，再 take_all_items()，观察剩余物品。交互默认不自动转头。");
             matched = true;
         }
+        if (input.contains("村民") || input.contains("交易")) {
+            guide.append("\n").append("村民交易工具：只查看报价用 villager_trade([profession])，不会购买。主人指定要买的物品时用 trade_for(\"minecraft:item_id\"[,数量])，例如 trade_for(\"minecraft:diamond\", 4)。它会按距离逐个前往32格内村民，检查交易结果栏的物品；只有目标产物匹配、未缺货、背包材料足够且有空间才执行交易。默认购买一次，数量参数表示想获得的目标物品数量，达到后停止。没有匹配则继续下一个村民，全部找完如实报告。主人要求出售物品换绿宝石时，未指定地点直接调用 sell_all(\"minecraft:item_id\")，在当前位置附近自动逐个交易；明确指定交易所/市场等地点时，先 get_remembered_block(地点名称)，再 goto(地点坐标)，抵达后调用 sell_all(\"minecraft:item_id\")。禁止先 scan_villagers 再由 LLM 对每个村民单独 goto。若地点未保存，询问主人位置，不得编造坐标。");
+            matched = true;
+        }
+        if (input.contains("修复") || input.contains("补") || input.contains("坑") || input.contains("火柴盒") || input.contains("房子") || input.contains("苦力怕") || input.contains("建筑")) {
+            guide.append("\n").append("附近自动修复：主人未指定地点时，直接在当前位置调用修复函数，不得先去仓库、猜测地点或执行 goto；明确指定地点才先前往。repair_nearby([radius]) 同时检测苦力怕坑洞和简单建筑缺块；repair_craters([radius]) 只填补露天浅坑；repair_structures([radius]) 只修补周围墙壁、屋顶、地板等明显的单方块缺口。半径默认8格，允许4到12格。底层只扫描已加载区域，最多修补48个目标，只使用背包已有的对应方块，不会破坏方块、不会垫脚，也不会把门窗等缺少明显邻接证据的开口擅自封死。执行后必须读取修复报告，区分修复成功、材料不足和无法到达。");
+            matched = true;
+        }
         if (input.contains("箱") || input.contains("仓库") || input.contains("容器") || input.contains("背包") || input.contains("拿取") || input.contains("取出") || input.contains("放入") || input.contains("物品") || input.contains("存放")) {
-            guide.append("\n").append("容器：chest_target(x,y,z) 锁定箱子，close_container() 关闭菜单。chest_put_item_all(item_id) 放入指定物品。take_all_items() 从当前菜单取所有可取物品。inspect_container()/inspect_slot(i) 检查槽位。put_item(item_id,n,\"input\"/\"fuel\"/\"auto\"/\"grid_1\") 放入，take_item(item_id,n) 取出，需确认服务器同步。");
+            guide.append("\n").append("分类存放：store_by_category(item_id[,quantity]) 将指定物品存入已有同类别物品的箱子；sort_inventory() 自动整理背包全部物品，按矿物、木材、建筑、食物、农业、怪物掉落、红石、工具、武器、防具等类别分箱。同一类别的不同物品允许放在同一个箱子；已有其他类别物品的箱子会跳过；优先复用同类别箱子，没有时使用空箱子。只扫描当前位置附近已加载的普通箱子、铜箱子和放置的潜影盒；末影箱不作为公共仓库。\n容器：chest_target(x,y,z) 锁定箱子，close_container() 关闭菜单。chest_put_item_all(item_id) 放入指定物品。take_all_items() 从当前菜单取所有可取物品。inspect_container()/inspect_slot(i) 检查槽位。put_item(item_id,n,\"input\"/\"fuel\"/\"auto\"/\"grid_1\") 放入，take_item(item_id,n) 取出，需确认服务器同步。箱子取物位置规则：主人没有说地点时，必须原地搜索，直接调用 take_from_nearby_chests(item_id,quantity)，不要擅自移动，也不要要求箱子坐标；主人明确说了地点/坐标时，先解析该地点并前往那里，再调用 take_from_nearby_chests(x,y,z,item_id,quantity) 以该地点为中心搜索并逐个取物。搜索范围水平48格、垂直上下各24格，允许跨楼层；注意底层只检查已加载区块。不得把未指定地点的请求扩展成远处搜索。以搜索中心逐个检查附近已加载箱子，只取指定数量；完成后读取结构化结果并自行向玩家解释。");
             matched = true;
         }
         if (input.contains("砍") || input.contains("挖") || input.contains("采") || input.contains("农") || input.contains("树") || input.contains("原木") || input.contains("矿") || input.contains("连锁") || input.contains("拾取") || input.contains("收集")) {
@@ -955,7 +979,7 @@ public final class KurumiClientController {
             matched = true;
         }
         if (input.contains("合成") || input.contains("制作") || input.contains("酿造") || input.contains("工作台") || input.contains("熔炉") || input.contains("烧") || input.contains("配方")) {
-            guide.append("\n").append("合成：get_crafting_recipe(item_id) 查看配方，craft_open() 或 interact(\"minecraft:crafting_table\") 打开工作台。inspect_container() 核实菜单；put_item(item_id,n,\"grid_1\") 放入，take_item(item_id,n) 取产物。熔炉槽 input/fuel，工作台槽 grid_1 至 grid_9/auto；success 只表示受理，应核验产物。");
+            guide.append("\n").append("合成：普通工作台配方优先调用 craft(item_id,quantity)。它先查询服务器同步配方并检查玩家背包；材料不足时返回结构化缺料结果，由你自然语言告知玩家，不要写死 talk 文案，也不要自动从箱子取料；材料充足时自动寻找工作台、寻路、打开、合成并验证。get_crafting_recipe(item_id) 仅用于查询；craft_open()/put_item()/take_item() 留给特殊手动流程。");
             matched = true;
         }
         if (input.contains("走") || input.contains("来") || input.contains("跟") || input.contains("移动") || input.contains("寻路") || input.contains("回家") || input.contains("睡觉") || input.contains("床") || input.contains("视角") || input.contains("去")) {

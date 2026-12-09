@@ -35,6 +35,7 @@ public final class BaritoneBridge {
     }
 
     private static Boolean previousAllowBreak;
+    private static Boolean previousAllowPlace;
     private static Object previousBlocksToAvoid;
     private static Runnable waterFallback;
     private static BooleanSupplier waterGoalReached;
@@ -247,6 +248,47 @@ public final class BaritoneBridge {
         return KurumiWaterAvoidancePolicy.shouldFallback(lastProgress, now);
     }
 
+    /** Temporarily disable Baritone block placement (including scaffold-style bridging). */
+    private static Result setPlacePolicy(boolean navigation) {
+        if (!navigation && previousAllowPlace == null)
+            return new Result(true, "没有需要恢复的 Baritone 放置方块设置");
+        try {
+            Class<?> api = Class.forName("baritone.api.BaritoneAPI");
+            Object settings = api.getMethod("getSettings").invoke(null);
+            Object setting = settings.getClass().getField("allowPlace").get(settings);
+            java.lang.reflect.Field value = setting.getClass().getField("value");
+            if (navigation) {
+                if (previousAllowPlace == null) previousAllowPlace = (Boolean) value.get(setting);
+                value.set(setting, false);
+            } else if (previousAllowPlace != null) {
+                value.set(setting, previousAllowPlace);
+                previousAllowPlace = null;
+            }
+            return new Result(true, navigation ? "已禁止 Baritone 放置方块" : "已恢复 Baritone 原先的放置方块设置");
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            return new Result(false, "无法确认 Baritone 禁止放置方块设置；为避免垫脚搭桥，已取消拾取寻路");
+        }
+    }
+
+    /** Navigate to a dropped item while forbidding Baritone from placing any blocks. */
+    public static Result gotoCoordinatesNoPlace(int x, int y, int z) {
+        Result placementPolicy = setPlacePolicy(true);
+        if (!placementPolicy.success()) return placementPolicy;
+        Result result = gotoCoordinates(x, y, z);
+        if (!result.success()) setPlacePolicy(false);
+        return result;
+    }
+
+    /** True only when Baritone reports an active pathing process. */
+    public static boolean isPathing() {
+        try {
+            Object behavior = invoke(primaryBaritone(), "getPathingBehavior");
+            return Boolean.TRUE.equals(invoke(behavior, "isPathing"));
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            return false;
+        }
+    }
+
     /** Scope no-breaking navigation until another explicit action or stop. */
     private static Result setBreakPolicy(boolean navigation) {
         try {
@@ -423,7 +465,9 @@ public final class BaritoneBridge {
         setWaterAvoidance(false);
         Result stopped = executeLocal("stop", "已向 Baritone 发送 #stop");
         Result restored = setBreakPolicy(false);
-        return !restored.success() ? restored : stopped;
+        Result placeRestored = setPlacePolicy(false);
+        if (!restored.success()) return restored;
+        return !placeRestored.success() ? placeRestored : stopped;
     }
 
     /**

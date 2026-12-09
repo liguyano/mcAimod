@@ -22,8 +22,11 @@ public final class KurumiPlanExecutor {
     public static void install() { NeoForge.EVENT_BUS.addListener(KurumiPlanExecutor::tick); }
     public static boolean busy() { return active != null; }
     public static boolean lastSucceeded() { return lastSucceeded; }
+    private static String lastMessage = "";
+    public static String lastMessage() { return lastMessage; }
     public static void cancel() {
         active = null;
+        KurumiGotoBridge.cancel();
         lastSucceeded = false;
         breakIndex = 0;
         breakPending = false;
@@ -48,6 +51,7 @@ public final class KurumiPlanExecutor {
             return new BaritoneBridge.Result(false, "任务计划无效");
         long now = System.currentTimeMillis();
         lastSucceeded = false;
+        lastMessage = "";
         active = new Run(plan, 0, now, now, 0, -1, plan.breakConditions().isEmpty() ? Phase.START : Phase.CHECK_BREAK, 0, 1);
         ticks = 0;
         breakIndex = 0;
@@ -82,7 +86,7 @@ public final class KurumiPlanExecutor {
         return switch (s.action()) {
             case "ATTACK_MOB" -> KurumiCombatBridge.attackMob(s.target());
             case "ATTACK_PLAYER" -> KurumiCombatBridge.attackPlayer(s.target());
-            case "GOTO" -> BaritoneBridge.gotoCoordinates(s.x(), s.y(), s.z());
+            case "GOTO" -> KurumiGotoBridge.start(s.x(), s.y(), s.z());
             case "EQUIP_MAIN_HAND" -> KurumiEquipBridge.mainHand(s.itemId());
             case "EQUIP_ARMOR" -> KurumiEquipBridge.armor(s.itemId());
             case "CHEST_TAKE" -> KurumiChestBridge.takeItem(s.itemId(), s.quantity());
@@ -98,6 +102,12 @@ public final class KurumiPlanExecutor {
                 inventory, chest, phase, r.retries(), r.round());
     }
     private static void fail(Run r, String reason) {
+        lastMessage = reason;
+        if ("GOTO".equals(sAction(r))) {
+            say("寻路失败：" + reason);
+            cancel();
+            return;
+        }
         if (r.retries() >= MAX_RETRIES || System.currentTimeMillis() - r.started() > TOTAL_LIMIT) {
             say("自由任务已停止：步骤 " + (r.index() + 1) + " 检查失败，达到重试或时间上限：" + reason);
             cancel();
@@ -151,7 +161,7 @@ public final class KurumiPlanExecutor {
         long now = System.currentTimeMillis();
         if (now - r.started() > TOTAL_LIMIT) { say("自由任务超过5分钟，已停止"); cancel(); return; }
         KurumiTaskPlanner.Step s = r.plan().steps().get(r.index());
-        if (now - r.stepStarted() > STEP_LIMIT) { fail(r, "75秒内没有通过检查"); return; }
+        if (now - r.stepStarted() > ("GOTO".equals(s.action()) ? 180_000L : STEP_LIMIT)) { fail(r, "GOTO".equals(s.action()) ? "寻路达到180秒总时限；" + KurumiGotoBridge.message() : "75秒内没有通过检查"); return; }
         switch (r.phase()) {
             case CHECK_BREAK -> {
                 var conditions = r.plan().breakConditions();
@@ -242,6 +252,14 @@ public final class KurumiPlanExecutor {
                     int collected = KurumiTaskChecks.inventoryCount(s.itemId()) - r.inventoryBefore();
                     KurumiWebMonitor.log("本轮拾取已结束，背包增加 " + Math.max(0, collected)
                             + " 个 " + s.itemId() + "；继续下一条指令");
+                    next(r);
+                    return;
+                }
+                if ("GOTO".equals(s.action())) {
+                    KurumiGotoBridge.tick();
+                    if (KurumiGotoBridge.busy()) return;
+                    lastMessage = KurumiGotoBridge.message();
+                    if (!KurumiGotoBridge.succeeded()) { fail(r, lastMessage); return; }
                     next(r);
                     return;
                 }

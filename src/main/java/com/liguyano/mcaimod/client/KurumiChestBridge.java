@@ -5,7 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.phys.BlockHitResult;
@@ -65,7 +65,7 @@ public final class KurumiChestBridge {
 
     private static boolean isLoadedChest(Minecraft mc, BlockPos pos) {
         return mc.level.hasChunkAt(pos)
-                && mc.level.getBlockState(pos).getBlock() instanceof ChestBlock;
+                && KurumiContainerSupport.isSupportedStorage(mc.level.getBlockState(pos));
     }
 
     public static BaritoneBridge.Result open() { return interact(null, 0); }
@@ -100,14 +100,15 @@ public final class KurumiChestBridge {
             return new BaritoneBridge.Result(false, "当前不在游戏世界");
         if (pending != null)
             return new BaritoneBridge.Result(false, "上一项箱子操作尚未完成");
-        if (selectedChest != null && mc.player.containerMenu instanceof ChestMenu menu
+        if (selectedChest != null && KurumiContainerSupport.isStorageMenu(mc, mc.player.containerMenu) && (mc.player.containerMenu instanceof AbstractContainerMenu menu)
                 && !matchesOpenedChest(selectedChest, lastOpenedChest, lastOpenedContainerId,
                         menu.containerId, lastOpenedAt, System.currentTimeMillis())) {
             mc.player.closeContainer();
             KurumiWebMonitor.log("当前打开的箱子与指定目标无法匹配，已自动关闭旧容器并准备重开目标箱子");
             if (mc.player.containerMenu != mc.player.inventoryMenu)
                 return new BaritoneBridge.Result(false, "旧容器尚未关闭，稍后重试开箱");
-        } else if (mc.player.containerMenu instanceof ChestMenu menu
+        } else if (KurumiContainerSupport.isStorageMenu(mc, mc.player.containerMenu)
+                && mc.player.containerMenu instanceof AbstractContainerMenu menu
                 && lastOpenedContainerId == -1 && lastOpenedChest != null) {
             lastOpenedContainerId = menu.containerId;
         }
@@ -122,7 +123,7 @@ public final class KurumiChestBridge {
             if (count < quantity || itemId.startsWith(ALL_OF_ITEM_PREFIX) && count == 0)
                 return new BaritoneBridge.Result(false, "背包中 " + itemId + " 数量不足，需要" + quantity + "个，现有" + count + "个");
         }
-        if (mc.player.containerMenu instanceof ChestMenu) {
+        if (KurumiContainerSupport.isStorageMenu(mc, mc.player.containerMenu)) {
             if (itemId == null) return new BaritoneBridge.Result(true, "箱子界面已打开");
             BaritoneBridge.Result outcome = transfer(itemId, quantity);
             // Keep the menu open for all-item deposits so the caller can verify the
@@ -137,7 +138,7 @@ public final class KurumiChestBridge {
         double best = 6.0 * 6.0;
         BlockPos origin = mc.player.blockPosition();
         for (BlockPos pos : BlockPos.betweenClosed(origin.offset(-6, -3, -6), origin.offset(6, 3, 6))) {
-            if (!mc.level.hasChunkAt(pos) || !(mc.level.getBlockState(pos).getBlock() instanceof ChestBlock))
+            if (!mc.level.hasChunkAt(pos) || !(KurumiContainerSupport.isSupportedStorage(mc.level.getBlockState(pos))))
                 continue;
             double distance = mc.player.getEyePosition().distanceToSqr(Vec3.atCenterOf(pos));
             if (distance < best) {
@@ -169,7 +170,7 @@ public final class KurumiChestBridge {
             nearest = pinned;
         }
         if (nearest == null)
-            return new BaritoneBridge.Result(false, "交互范围内找不到普通箱子，请先走近箱子");
+            return new BaritoneBridge.Result(false, "交互范围内找不到支持的原版容器，请先走近箱子");
         var result = mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND,
                 new BlockHitResult(Vec3.atCenterOf(nearest), Direction.UP, nearest, false));
         if (!result.consumesAction())
@@ -179,7 +180,8 @@ public final class KurumiChestBridge {
         lastOpenedContainerId = -1;
         if (itemId != null)
             pending = new Pending(itemId, quantity, System.currentTimeMillis());
-        return new BaritoneBridge.Result(true, itemId == null ? "已发送打开箱子的请求" : TAKE_ALL.equals(itemId) ? "正在打开箱子，等待服务器同步后取出物品" : "正在打开箱子，等待服务器同步后放入物品");
+        String containerName = KurumiContainerSupport.displayName(KurumiContainerSupport.kind(mc.level.getBlockState(nearest)));
+        return new BaritoneBridge.Result(true, itemId == null ? "已发送打开"+containerName+"的请求" : TAKE_ALL.equals(itemId) ? "正在打开箱子，等待服务器同步后取出物品" : "正在打开箱子，等待服务器同步后放入物品");
     }
 
     private static void onTick(ClientTickEvent.Post event) {
@@ -190,7 +192,7 @@ public final class KurumiChestBridge {
                     || System.currentTimeMillis() - lastOpenedAt > 10_000) {
                 lastOpenedChest = null;
                 lastOpenedContainerId = -1;
-            } else if (mc.player.containerMenu instanceof ChestMenu menu) {
+            } else if (KurumiContainerSupport.isStorageMenu(mc, mc.player.containerMenu) && mc.player.containerMenu instanceof AbstractContainerMenu menu) {
                 if (lastOpenedContainerId == -1) lastOpenedContainerId = menu.containerId;
                 else if (lastOpenedContainerId != menu.containerId) lastOpenedChest = null;
             }
@@ -198,7 +200,7 @@ public final class KurumiChestBridge {
         Pending task = pending;
         if (task == null) return;
         if (mc.player == null || mc.getConnection() == null) { pending = null; return; }
-        if (mc.player.containerMenu instanceof ChestMenu) {
+        if (KurumiContainerSupport.isStorageMenu(mc, mc.player.containerMenu)) {
             pending = null;
             BaritoneBridge.Result result = transfer(task.itemId(), task.quantity());
             if (!task.itemId().startsWith(ALL_OF_ITEM_PREFIX)) mc.player.closeContainer();
@@ -211,9 +213,10 @@ public final class KurumiChestBridge {
 
     private static BaritoneBridge.Result transfer(String itemId, int quantity) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.gameMode == null || !(mc.player.containerMenu instanceof ChestMenu menu))
+        if (mc.player == null || mc.gameMode == null || !KurumiContainerSupport.isStorageMenu(mc, mc.player.containerMenu)
+                || !(mc.player.containerMenu instanceof AbstractContainerMenu menu))
             return new BaritoneBridge.Result(false, "箱子界面尚未打开");
-        int chestSlots = menu.getRowCount() * 9;
+        int chestSlots = KurumiContainerSupport.storageSlotCount(menu);
         if (itemId.startsWith(TAKE_ITEM_PREFIX) && !TAKE_ALL.equals(itemId)) {
             String wanted = itemId.substring(TAKE_ITEM_PREFIX.length());
             int remaining = quantity;

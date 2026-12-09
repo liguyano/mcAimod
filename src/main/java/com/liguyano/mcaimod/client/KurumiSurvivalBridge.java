@@ -4,11 +4,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.item.ItemStack;
 
-/** Model-free response to hunger and attacks. Runs on the client tick thread. */
+/** Model-free response to hunger, nearby hostile mobs, and attacks. Runs on the client tick thread. */
 public final class KurumiSurvivalBridge {
-    private static int tickCount, previousFood = 20, previousSlot, swappedSlot = -1;
+    private static int tickCount, threatScanTicks, previousFood = 20, previousSlot, swappedSlot = -1;
     private static float previousHealth = -1;
     private static boolean eating, awaitingEquip, wasUsing;
     private static final KurumiSurvivalPolicy.HungerNotice hungerNotice = new KurumiSurvivalPolicy.HungerNotice();
@@ -21,6 +23,24 @@ public final class KurumiSurvivalBridge {
 
     public static boolean eating() { return eating; }
 
+    record ThreatPosition(String name, double x, double z, double distanceSquared) {}
+
+    /** Returns the nearest loaded hostile mob within the requested horizontal radius. */
+    static ThreatPosition nearestHostile(double radius) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null || radius <= 0) return null;
+        var bounds = mc.player.getBoundingBox().inflate(radius, Math.max(4.0, radius * 0.5), radius);
+        Mob nearest = null;
+        double best = radius * radius;
+        for (Mob mob : mc.level.getEntitiesOfClass(Mob.class, bounds,
+                entity -> entity.isAlive() && entity instanceof Enemy)) {
+            double distance = mc.player.distanceToSqr(mob);
+            if (distance <= best) { best = distance; nearest = mob; }
+        }
+        return nearest == null ? null : new ThreatPosition(nearest.getName().getString(),
+                nearest.getX(), nearest.getZ(), best);
+    }
+
     public static void reset() {
         BaritoneBridge.resumeAfterFood();
         eating = false;
@@ -32,6 +52,7 @@ public final class KurumiSurvivalBridge {
         previousHealth = -1;
         previousFood = 20;
         tickCount = 0;
+        threatScanTicks = 0;
     }
 
     private static void talk(String message) {
@@ -67,6 +88,19 @@ public final class KurumiSurvivalBridge {
             return;
         }
         previousHealth = health;
+        // Threat detection is local and model-free. It runs before hunger/eating work,
+        // so a nearby hostile can interrupt a non-combat activity without waiting for damage.
+        if (++threatScanTicks % 5 == 0 && !KurumiClientController.isFleeing()) {
+            ThreatPosition threat = nearestHostile(KurumiSurvivalPolicy.PROACTIVE_FLEE_RADIUS);
+            if (threat != null && KurumiSurvivalPolicy.shouldFleeFromThreat(threat.distanceSquared())) {
+                KurumiWebMonitor.log("生存预警：发现附近敌对生物 " + threat.name()
+                        + "，距离约 " + String.format(java.util.Locale.ROOT, "%.1f",
+                        Math.sqrt(threat.distanceSquared())) + " 格；提前撤退");
+                if (eating) finishEating(false);
+                KurumiClientController.onSurvivalThreat(threat.x(), threat.z(), threat.name());
+                return;
+            }
+        }
         if (eating) { tickEating(); return; }
         if (++tickCount % 10 != 0 || KurumiItemUseBridge.busy()
                 || mc.player.containerMenu != mc.player.inventoryMenu || mc.player.isUsingItem()) return;

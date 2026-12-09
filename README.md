@@ -23,13 +23,21 @@ This repository also contains a separate `/ai` game-aware chat interface. The cl
 - Locate nearby entities or a corpse, interact with the target, and recover items from an accessible container.
 - Inspect a chest or crafting interface before choosing what to take or put in each slot.
 - Start and monitor automatic fishing, stopping on certain safety or resource conditions.
-- React to hunger and damage with experimental survival behavior, including interrupting a task and attempting to flee.
+- React to hunger, nearby hostile mobs, and damage with experimental survival behavior, including interrupting a task and fleeing before taking damage.
 
 These are **capabilities and intended workflows**, not promises of reliable end-to-end completion on every world or server.
 
+### Villager trade inspection and automatic purchasing
+
+Use `villager_trade("librarian")` to inspect the nearest loaded librarian within 32 blocks, or pass another profession ID/name. Calling `villager_trade()` inspects the nearest loaded villager regardless of profession. This action is read-only and never purchases.
+
+Use `trade_for("minecraft:diamond")` to search loaded villagers within 32 blocks from nearest to farthest, inspect each merchant's offers, and automatically purchase only when the offer result matches the requested item, the offer is in stock, the player has enough exact input items, and inventory space is available. An optional second argument sets the desired output count from 1 to 64; omitted quantity defaults to one. The search continues to the next villager when no matching affordable offer is available. It reports how many villagers were inspected and how many target items were obtained. The item argument accepts a registry ID or a localized item display name.
+
+Use `sell_all("minecraft:stick")` to sell all available sticks in the player's inventory for emeralds. The action visits nearby loaded villagers within 32 blocks in nearest-first order, checks merchant offers, and accepts only offers whose input includes the requested item and whose result is emeralds. It keeps using an available matching offer while it has stock and the player still has the item, then moves to the next villager. It stops when the item is exhausted or no nearby villager has a usable matching offer, and reports sold quantity, emeralds earned, remaining item count, and villagers inspected.
+
 ### Autonomous survival reactions (experimental)
 
-When enabled, Kurumi can monitor hunger and react to damage. The current Java implementation can interrupt an ongoing task, attempt to eat, and use bounded Baritone movement to move away from danger or toward a nearby player. It can then ask the model whether the interrupted task should resume. Fleeing does not guarantee safety, and autonomous combat or survival decisions should be tested in a disposable world first.
+When automatic actions are enabled, Kurumi can monitor hunger, scan loaded nearby entities for hostile mobs, and react to health loss. A hostile mob within 10 blocks triggers a local, model-free flee response: Kurumi interrupts its current task and uses Baritone to move away from the nearest threat. It keeps retreating until no loaded hostile mob is detected within 16 blocks, then may ask the model whether the interrupted task should resume. This is an escape-first policy; it does not attempt to fight. Fleeing does not guarantee safety, and autonomous survival behavior should be tested in a disposable world first.
 
 ### Multi-stage reasoning with `observe()`
 

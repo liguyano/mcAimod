@@ -3,6 +3,9 @@ package com.liguyano.mcaimod.client;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.CraftingTableBlock;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
@@ -34,8 +37,11 @@ public final class KurumiAutoCraftBridge {
     private record Job(String itemId, int requested, int initial, long started, int stage, Object recipeId, long stageStarted) {}
     private static Job job;
     private static boolean lastSucceeded;
+    private static String lastResult = "{\"status\":\"idle\"}";
+    private static BlockPos targetTable;
     private static Object syncedRecipeMap;
     public static boolean lastSucceeded() { return lastSucceeded; }
+    public static String status() { return lastResult; }
 
     public static void install() {
         NeoForge.EVENT_BUS.addListener(KurumiAutoCraftBridge::tick);
@@ -50,25 +56,201 @@ public final class KurumiAutoCraftBridge {
     private static void clientLogOut(ClientPlayerNetworkEvent.LoggingOut event) {
         syncedRecipeMap = null;
         job = null;
+        targetTable = null;
         lastSucceeded = false;
+        lastResult = "{\"status\":\"disconnected\"}";
     }
     public static boolean busy() { return job != null; }
-    public static void cancel() { job = null; }
+    public static void cancel() { job = null; targetTable = null; }
+
 
     public static BaritoneBridge.Result craft(String itemId, int quantity) {
         if (itemId == null || !itemId.matches("[a-z0-9_.-]+:[a-z0-9_./-]{1,128}")
                 || quantity < 1 || quantity > 64)
             return new BaritoneBridge.Result(false, "合成物品 ID 或数量无效");
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.gameMode == null)
+        if (mc.player == null || mc.level == null || mc.gameMode == null)
             return new BaritoneBridge.Result(false, "尚未进入游戏");
-        if (job != null) return new BaritoneBridge.Result(false, "上一项合成任务仍在执行");
+        if (job != null || KurumiPlanExecutor.busy())
+            return new BaritoneBridge.Result(false, "上一项任务仍在执行");
         lastSucceeded = false;
-        int initial = count(itemId);
-        BaritoneBridge.Result opened = KurumiCraftingBridge.open();
-        if (!opened.success()) return opened;
-        job = new Job(itemId, quantity, initial, System.currentTimeMillis(), 0, null, System.currentTimeMillis());
-        return new BaritoneBridge.Result(true, "正在等待工作台打开，随后查询配方并尝试合成");
+        Object recipe = null;
+        // Prefer JEI's real crafting layouts, including recipes not present in the vanilla book.
+        for (var candidate : KurumiJeiSupport.lookup(itemId)) {
+            if (recipe == null) recipe = candidate;
+            if (checkMaterials(candidate, itemId, quantity).get("sufficient").getAsBoolean()) {
+                recipe = candidate;
+                break;
+            }
+        }
+        if (recipe == null) recipe = findCraftingRecipe(itemId);
+        if (recipe == null) {
+            lastSucceeded = false;
+            lastResult = result("recipe_unavailable", itemId, quantity, "JEI 与服务器同步数据中均未找到可用普通工作台配方；不会猜测配方");
+            return new BaritoneBridge.Result(true, lastResult);
+        }
+        JsonObject materials = checkMaterials(recipe, itemId, quantity);
+        if (!materials.get("sufficient").getAsBoolean()) {
+            lastSucceeded = false;
+            JsonObject missing = resultObject("insufficient_materials", itemId, quantity);
+            missing.add("materials", materials);
+            lastResult = missing.toString();
+            return new BaritoneBridge.Result(true, lastResult);
+        }
+        Object selectedRecipe = recipe instanceof KurumiJeiSupport.Recipe ? recipe : null;
+        BlockPos table = findCraftingTable(mc.player.blockPosition());
+        if (table == null) {
+            lastSucceeded = false;
+            lastResult = result("crafting_table_not_found", itemId, quantity,
+                    "在玩家附近已加载区域没有找到普通工作台（搜索半径24格）");
+            return new BaritoneBridge.Result(true, lastResult);
+        }
+        if (mc.player.containerMenu instanceof CraftingMenu) {
+            targetTable = table;
+            job = new Job(itemId, quantity, count(itemId), System.currentTimeMillis(),
+                    0, selectedRecipe, System.currentTimeMillis());
+        } else if (mc.player.getEyePosition().distanceToSqr(Vec3.atCenterOf(table)) <= 4.5 * 4.5) {
+            BaritoneBridge.Result opened = KurumiCraftingBridge.openAt(table);
+            if (!opened.success()) {
+                lastResult = result("open_table_failed", itemId, quantity, opened.message());
+                return new BaritoneBridge.Result(true, lastResult);
+            }
+            targetTable = table;
+            job = new Job(itemId, quantity, count(itemId), System.currentTimeMillis(),
+                    -1, selectedRecipe, System.currentTimeMillis());
+        } else {
+            BlockPos stand = accessibleStand(table);
+            if (stand == null) {
+                lastResult = result("table_unreachable", itemId, quantity, "工作台周围没有可站立位置");
+                return new BaritoneBridge.Result(true, lastResult);
+            }
+            var step = new KurumiTaskPlanner.Step("GOTO", "", 1,
+                    stand.getX(), stand.getY(), stand.getZ(), "");
+            var plan = new KurumiTaskPlanner.Plan(List.of(step), 1, 1, 1, List.of());
+            BaritoneBridge.Result navigation = KurumiPlanExecutor.start(plan);
+            if (!navigation.success()) {
+                lastResult = result("navigation_failed", itemId, quantity, navigation.message());
+                return new BaritoneBridge.Result(true, lastResult);
+            }
+            targetTable = table;
+            job = new Job(itemId, quantity, count(itemId), System.currentTimeMillis(),
+                    -2, selectedRecipe, System.currentTimeMillis());
+        }
+        lastSucceeded = false;
+        lastResult = result("pending", itemId, quantity, "正在前往工作台并准备合成");
+        return new BaritoneBridge.Result(true, lastResult);
+    }
+
+    private static JsonObject resultObject(String status, String itemId, int quantity) {
+        JsonObject out = new JsonObject();
+        out.addProperty("status", status);
+        out.addProperty("item_id", itemId);
+        out.addProperty("requested", quantity);
+        return out;
+    }
+
+    private static String result(String status, String itemId, int quantity, String message) {
+        JsonObject out = resultObject(status, itemId, quantity);
+        out.addProperty("message", message);
+        return out.toString();
+    }
+
+    private static Object findCraftingRecipe(String itemId) {
+        for (Object holder : syncedRecipeHolders()) {
+            Object recipe = invokeNoArg(holder, "value");
+            Object type = invokeNoArg(recipe, "getType");
+            if (recipe != null && RecipeType.CRAFTING.equals(type) && resultMatches(recipe, itemId))
+                return recipe;
+        }
+        return null;
+    }
+
+    private static BlockPos findCraftingTable(BlockPos origin) {
+        Minecraft mc = Minecraft.getInstance();
+        BlockPos best = null;
+        double distance = Double.POSITIVE_INFINITY;
+        for (BlockPos pos : BlockPos.betweenClosed(origin.offset(-24, -8, -24), origin.offset(24, 8, 24))) {
+            if (!mc.level.hasChunkAt(pos)
+                    || !(mc.level.getBlockState(pos).getBlock() instanceof CraftingTableBlock)) continue;
+            double d = mc.player.blockPosition().distSqr(pos);
+            if (d < distance) { distance = d; best = pos.immutable(); }
+        }
+        return best;
+    }
+
+    private static BlockPos accessibleStand(BlockPos table) {
+        Minecraft mc = Minecraft.getInstance();
+        BlockPos best = null;
+        double distance = Double.POSITIVE_INFINITY;
+        for (net.minecraft.core.Direction side : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            BlockPos pos = table.relative(side);
+            if (!mc.level.hasChunkAt(pos) || !mc.level.hasChunkAt(pos.above()) || !mc.level.hasChunkAt(pos.below())) continue;
+            if (!mc.level.getBlockState(pos).getCollisionShape(mc.level, pos).isEmpty()
+                    || !mc.level.getBlockState(pos.above()).getCollisionShape(mc.level, pos.above()).isEmpty()
+                    || mc.level.getBlockState(pos.below()).getCollisionShape(mc.level, pos.below()).isEmpty()) continue;
+            double d = pos.distSqr(mc.player.blockPosition());
+            if (d < distance) { distance = d; best = pos.immutable(); }
+        }
+        return best;
+    }
+
+    private static JsonObject checkMaterials(Object recipe, String itemId, int quantity) {
+        JsonObject out = new JsonObject();
+        JsonArray missing = new JsonArray();
+        int outputCount = Math.max(1, recipe instanceof KurumiJeiSupport.Recipe jei
+                ? jei.outputCount() : stackCount(recipeResult(recipe)));
+        int batches = (quantity + outputCount - 1) / outputCount;
+        JsonArray ingredients = recipe instanceof KurumiJeiSupport.Recipe jei
+                ? jei.ingredients() : describeIngredients(recipe);
+        if (ingredients.isEmpty()) {
+            out.addProperty("sufficient", false);
+            out.addProperty("reason", "recipe_ingredients_unavailable");
+            out.add("missing", missing);
+            return out;
+        }
+        Map<String, Integer> available = new java.util.HashMap<>();
+        Minecraft mc = Minecraft.getInstance();
+        for (int i = 0; i < mc.player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = mc.player.getInventory().getItem(i);
+            if (!stack.isEmpty()) {
+                String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+                available.merge(id, stack.getCount(), Integer::sum);
+            }
+        }
+        for (var element : ingredients) {
+            JsonObject ingredient = element.getAsJsonObject();
+            if (!ingredient.has("options")) {
+                out.addProperty("sufficient", false);
+                out.addProperty("reason", "ingredient_options_unavailable");
+                out.add("missing", missing);
+                return out;
+            }
+            JsonArray options = ingredient.getAsJsonArray("options");
+            String chosen = null;
+            int best = -1;
+            for (var option : options) {
+                String candidate = option.getAsJsonObject().get("item_id").getAsString();
+                int have = available.getOrDefault(candidate, 0);
+                if (have > best) { best = have; chosen = candidate; }
+            }
+            if (chosen == null) continue;
+            int have = available.getOrDefault(chosen, 0);
+            int consumed = Math.min(have, batches);
+            available.put(chosen, have - consumed);
+            if (consumed < batches) {
+                JsonObject miss = new JsonObject();
+                miss.addProperty("item_id", chosen);
+                miss.addProperty("required", batches);
+                miss.addProperty("available", consumed);
+                miss.addProperty("missing", batches - consumed);
+                missing.add(miss);
+            }
+        }
+        out.addProperty("sufficient", missing.isEmpty());
+        out.addProperty("batches", batches);
+        out.addProperty("output_per_batch", outputCount);
+        out.add("missing", missing);
+        return out;
     }
 
     public static String lookup(String itemId) {
@@ -80,6 +262,17 @@ public final class KurumiAutoCraftBridge {
         JsonObject out = new JsonObject();
         out.addProperty("item_id", itemId);
         JsonArray matches = new JsonArray();
+        for (var recipe : KurumiJeiSupport.lookup(itemId)) {
+            matches.add(recipe.describe(itemId));
+            if (matches.size() >= 8) break;
+        }
+        if (!matches.isEmpty()) {
+            out.addProperty("available", true);
+            out.addProperty("source", "jei");
+            out.addProperty("recipe_count", matches.size());
+            out.add("recipes", matches);
+            return out.toString();
+        }
         for (Object holder : syncedRecipeHolders()) {
             Object recipe = invokeNoArg(holder, "value");
             if (recipe == null || !resultMatches(recipe, itemId)) continue;
@@ -134,10 +327,51 @@ public final class KurumiAutoCraftBridge {
         Job current = job;
         if (current == null) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.gameMode == null) { lastSucceeded = false; job = null; return; }
+        if (mc.player == null || mc.level == null || mc.gameMode == null) {
+            lastSucceeded = false;
+            lastResult = result("cancelled", current.itemId(), current.requested(), "玩家或世界已不可用");
+            job = null; targetTable = null; return;
+        }
         if (System.currentTimeMillis() - current.started() > 45000) {
             job = null;
-            report("合成等待超时，已停止；请检查材料或工作台");
+            targetTable = null;
+            lastResult = result("timeout", current.itemId(), current.requested(), "合成任务超过45秒，已停止");
+            return;
+        }
+        if (current.stage() == -2) {
+            if (KurumiPlanExecutor.busy()) return;
+            if (targetTable == null || !mc.level.hasChunkAt(targetTable)
+                    || !(mc.level.getBlockState(targetTable).getBlock() instanceof CraftingTableBlock)
+                    || mc.player.getEyePosition().distanceToSqr(Vec3.atCenterOf(targetTable)) > 4.5 * 4.5) {
+                job = null;
+                targetTable = null;
+                lastResult = result("navigation_failed", current.itemId(), current.requested(),
+                        "未能抵达工作台交互范围");
+                return;
+            }
+            BaritoneBridge.Result opened = KurumiCraftingBridge.openAt(targetTable);
+            if (!opened.success()) {
+                job = null;
+                targetTable = null;
+                lastResult = result("open_table_failed", current.itemId(), current.requested(), opened.message());
+                return;
+            }
+            job = new Job(current.itemId(), current.requested(), current.initial(),
+                    current.started(), -1, current.recipeId(), System.currentTimeMillis());
+            return;
+        }
+        if (current.stage() == -1) {
+            if (!(mc.player.containerMenu instanceof CraftingMenu)) {
+                if (System.currentTimeMillis() - current.stageStarted() > 8000) {
+                    job = null;
+                    targetTable = null;
+                    lastResult = result("open_table_timeout", current.itemId(), current.requested(),
+                            "服务器未在8秒内同步工作台界面");
+                }
+                return;
+            }
+            job = new Job(current.itemId(), current.requested(), current.initial(),
+                    current.started(), 0, current.recipeId(), System.currentTimeMillis());
             return;
         }
         if (!(mc.player.containerMenu instanceof CraftingMenu menu)) return;
@@ -146,19 +380,23 @@ public final class KurumiAutoCraftBridge {
             lastSucceeded = true;
             job = null;
             mc.player.closeContainer();
-            report("合成完成，已获得 " + done + " 个 " + current.itemId());
+            targetTable = null;
+            lastResult = result("completed", current.itemId(), current.requested(),
+                    "已验证背包增加 " + done + " 个目标物品");
             return;
         }
         if (current.stage() == 0) {
-            Object recipeId = findRecipe(current.itemId());
+            Object recipeId = current.recipeId() != null ? current.recipeId() : findRecipe(current.itemId());
             if (recipeId == null) {
                 job = null;
-                report("工作台已打开，但客户端未找到 " + current.itemId() + " 的可用配方；请检查配方是否解锁");
+                targetTable = null;
+                lastResult = result("recipe_unavailable", current.itemId(), current.requested(), "工作台已打开，但未找到可用配方");
                 return;
             }
             if (!placeRecipe(menu, recipeId)) {
                 job = null;
-                report("无法调用服务器配方放置接口，已停止，不会乱动背包");
+                targetTable = null;
+                lastResult = result("recipe_placement_failed", current.itemId(), current.requested(), "无法调用配方放置接口：" + lastPlacementError);
                 return;
             }
             job = new Job(current.itemId(), current.requested(), current.initial(),
@@ -174,7 +412,8 @@ public final class KurumiAutoCraftBridge {
                         current.started(), 2, current.recipeId(), System.currentTimeMillis());
             } else if (System.currentTimeMillis() - current.stageStarted() > 4000) {
                 job = null;
-                report("服务器未生成目标合成结果；请检查配方解锁状态及材料");
+                targetTable = null;
+                lastResult = result("result_not_generated", current.itemId(), current.requested(), "服务器未生成目标合成结果");
             }
             return;
         }
@@ -185,7 +424,8 @@ public final class KurumiAutoCraftBridge {
                     lastSucceeded = true;
                     job = null;
                     mc.player.closeContainer();
-                    report("合成完成，已获得 " + done + " 个 " + current.itemId());
+                    targetTable = null;
+                lastResult = result("completed", current.itemId(), current.requested(), "已验证背包增加 " + done + " 个目标物品");
                 } else {
                     // Re-query the current recipe and request the next batch.
                     // Never fabricate ingredients or directly edit inventory slots.
@@ -194,7 +434,8 @@ public final class KurumiAutoCraftBridge {
                 }
             } else if (System.currentTimeMillis() - current.stageStarted() > 4000) {
                 job = null;
-                report("领取合成结果后背包数量没有变化，停止操作");
+                targetTable = null;
+                lastResult = result("inventory_not_updated", current.itemId(), current.requested(), "领取产物后背包数量没有变化");
             }
             return;
         }
@@ -207,7 +448,8 @@ public final class KurumiAutoCraftBridge {
             } else if (System.currentTimeMillis() - current.stageStarted() > 400) {
                 if (!placeRecipe(menu, current.recipeId())) {
                     job = null;
-                    report("无法再次放置配方，已停止");
+                    targetTable = null;
+                    lastResult = result("recipe_placement_failed", current.itemId(), current.requested(), "无法再次放置配方：" + lastPlacementError);
                 } else job = new Job(current.itemId(), current.requested(), current.initial(),
                         current.started(), 1, current.recipeId(), System.currentTimeMillis());
             }
@@ -218,7 +460,8 @@ public final class KurumiAutoCraftBridge {
                 lastSucceeded = true;
                 job = null;
                 mc.player.closeContainer();
-                report("合成完成，已获得 " + done + " 个 " + current.itemId());
+                targetTable = null;
+                lastResult = result("completed", current.itemId(), current.requested(), "已验证背包增加 " + done + " 个目标物品");
             } else if (System.currentTimeMillis() - current.stageStarted() > 400) {
                 job = new Job(current.itemId(), current.requested(), current.initial(),
                         current.started(), 3, current.recipeId(), System.currentTimeMillis());
@@ -226,7 +469,18 @@ public final class KurumiAutoCraftBridge {
         }
     }
 
+    private static String lastPlacementError = "";
     private static boolean placeRecipe(AbstractContainerMenu menu, Object recipeId) {
+        lastPlacementError = "";
+        if (recipeId instanceof KurumiJeiSupport.Recipe jei && menu instanceof CraftingMenu crafting) {
+            String error = KurumiJeiSupport.transfer(crafting, jei);
+            if (error != null) {
+                lastPlacementError = error;
+                KurumiWebMonitor.log(error);
+                return false;
+            }
+            return true;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (mc.gameMode == null) return false;
         for (Method method : mc.gameMode.getClass().getMethods()) {
@@ -340,9 +594,15 @@ public final class KurumiAutoCraftBridge {
             Object values = invokeNoArg(ingredient, "items");
             if (values == null) values = invokeNoArg(ingredient, "getItems");
             appendIngredientOptions(values, options, seen, 0);
-            if (!options.isEmpty()) entry.add("options", options);
-            else entry.addProperty("description", ingredient == null ? "empty ingredient" : ingredient.toString());
-            ingredients.add(entry);
+            if (!options.isEmpty()) {
+                entry.add("options", options);
+                ingredients.add(entry);
+            } else {
+                Object empty = invokeNoArg(ingredient, "isEmpty");
+                if (!Boolean.TRUE.equals(empty))
+                    entry.addProperty("description", ingredient == null ? "unknown ingredient" : ingredient.toString());
+                if (entry.has("description")) ingredients.add(entry);
+            }
             if (ingredients.size() >= 16) break;
         }
         return ingredients;
@@ -458,8 +718,10 @@ public final class KurumiAutoCraftBridge {
     }
 
     private static void report(String message) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.getConnection() != null) mc.getConnection().sendChat(message);
+        JsonObject out = new JsonObject();
+        out.addProperty("status", "failed");
+        out.addProperty("message", message);
+        lastResult = out.toString();
     }
 
     private KurumiAutoCraftBridge() {}

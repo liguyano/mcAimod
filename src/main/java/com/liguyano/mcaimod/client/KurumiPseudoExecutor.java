@@ -93,12 +93,17 @@ public final class KurumiPseudoExecutor {
     private static boolean awaitingAction;
     private static boolean awaitingBlockBreak;
     private static boolean awaitingChestSearch;
+    private static boolean awaitingCategoryStorage;
+    private static boolean awaitingRepair;
     private static boolean awaitingChest;
     private static boolean awaitingCome;
     private static boolean awaitingBed;
     private static boolean awaitingItemUse;
     private static boolean awaitingContainerTransfer;
     private static boolean awaitingExternal;
+    private static boolean awaitingVillagerTrade;
+    private static boolean awaitingPickup;
+    private static boolean awaitingCraft;
     private static boolean awaitingMenu;
     private static boolean awaitingChestMenu;
     private static long menuStarted;
@@ -135,7 +140,23 @@ public final class KurumiPseudoExecutor {
         com.google.gson.JsonObject result = new com.google.gson.JsonObject();
         result.addProperty("success", success);
         result.addProperty("completed", completed);
-        result.addProperty("message", message);
+        String userMessage = message == null ? "" : message;
+        try {
+            com.google.gson.JsonElement parsed = com.google.gson.JsonParser.parseString(userMessage);
+            if (parsed.isJsonObject()) {
+                com.google.gson.JsonObject data = parsed.getAsJsonObject();
+                result.add("data", data.deepCopy());
+                for (var entry : data.entrySet()) {
+                    if (!result.has(entry.getKey()))
+                        result.add(entry.getKey(), entry.getValue().deepCopy());
+                }
+                if (data.has("summary") && data.get("summary").isJsonPrimitive())
+                    userMessage = data.get("summary").getAsString();
+            }
+        } catch (com.google.gson.JsonParseException ignored) {
+            // Most actions return plain text; keep their original message unchanged.
+        }
+        result.addProperty("message", userMessage);
         variables.put(name, result);
         KurumiWebMonitor.log("动作结果 " + name + " = " + result);
         observe("动作结果 " + name, result.toString());
@@ -179,6 +200,11 @@ public final class KurumiPseudoExecutor {
         awaitingContainerTransfer = false;
         sleepUntil = 0;
         awaitingExternal = false;
+        awaitingVillagerTrade = false;
+        awaitingPickup = false;
+        KurumiVillagerTradeBridge.cancel();
+        KurumiPickupBridge.cancel();
+        awaitingCraft = false;
         awaitingMenu = false;
         awaitingChestMenu = false;
         frames.clear();
@@ -187,6 +213,10 @@ public final class KurumiPseudoExecutor {
         KurumiChestSearch.cancel();
         KurumiTakeAllBridge.cancel();
         awaitingChestSearch = false;
+        awaitingCategoryStorage = false;
+        awaitingRepair = false;
+        KurumiRepairBridge.cancel();
+        KurumiCategoryStorageBridge.cancel();
         awaitingBlockBreak = false;
         variables.clear();
         pendingActionVariable = null;
@@ -246,6 +276,7 @@ public final class KurumiPseudoExecutor {
         awaitingMenu = false;
         awaitingChestMenu = false;
         awaitingChestSearch = false;
+        awaitingRepair = false;
         pendingCondition = null;
         pendingStatement = null;
         running = true;
@@ -403,24 +434,57 @@ public final class KurumiPseudoExecutor {
             return;
         }
         if (awaitingExternal) {
-            if (KurumiLongTaskBridge.busy() || KurumiAutoCraftBridge.busy()
+            if (KurumiVillagerTradeBridge.busy() || KurumiLongTaskBridge.busy() || KurumiAutoCraftBridge.busy()
                     || KurumiTakeAllBridge.busy()
-                    || KurumiChestBridge.busy() || KurumiPickupBridge.busy()) {
-                if (System.currentTimeMillis() - externalStarted > (KurumiLongTaskBridge.busy() ? 300000L : 90000L)) {
+                    || KurumiChestBridge.busy() || KurumiCategoryStorageBridge.busy() || KurumiRepairBridge.busy() || KurumiPickupBridge.busy()) {
+                long timeout = (KurumiLongTaskBridge.busy() || KurumiVillagerTradeBridge.busy())
+                        ? 300000L : (KurumiCategoryStorageBridge.busy() || KurumiRepairBridge.busy()) ? 600000L
+                        : KurumiPickupBridge.busy() ? 150000L : 90000L;
+                if (System.currentTimeMillis() - externalStarted > timeout) {
                     KurumiWebMonitor.log("异步操作等待超时，停止脚本");
                     cancel();
                 }
                 return;
             }
             awaitingExternal = false;
-            // The bridge may have stopped because of an error; without an explicit verified
-            // outcome we must not turn an accepted command into a completed=true result.
-            if (pendingActionVariable != null) {
+            if (awaitingVillagerTrade) {
+                awaitingVillagerTrade = false;
+                String tradeReport = KurumiVillagerTradeBridge.lastReport();
+                lastResultSuccess = KurumiVillagerTradeBridge.lastSucceeded();
+                observe("村民交易/自动购买结果", tradeReport);
+                finishPendingAction(lastResultSuccess, tradeReport);
+                if (!lastResultSuccess && !assignedResult) cancel();
+            } else if (awaitingRepair) {
+                awaitingRepair = false;
+                String repairReport = KurumiRepairBridge.status();
+                lastResultSuccess = KurumiRepairBridge.lastSucceeded();
+                observe("附近环境修复结果", repairReport);
+                finishPendingAction(lastResultSuccess, repairReport);
+            } else if (awaitingCategoryStorage) {
+                awaitingCategoryStorage = false;
+                String storageReport = KurumiCategoryStorageBridge.status();
+                lastResultSuccess = KurumiCategoryStorageBridge.lastSucceeded();
+                observe("分类存放任务结果", storageReport);
+                finishPendingAction(lastResultSuccess, storageReport);
+            } else if (awaitingPickup) {
+                awaitingPickup = false;
+                String pickupReport = KurumiPickupBridge.lastReport();
+                lastResultSuccess = KurumiPickupBridge.lastSucceeded();
+                observe("掉落物拾取结果", pickupReport);
+                finishPendingAction(lastResultSuccess, pickupReport);
+                if (!lastResultSuccess && !assignedResult) cancel();
+            } else if (awaitingCraft) {
+                awaitingCraft = false;
+                String craftStatus = KurumiAutoCraftBridge.status();
+                observe("合成任务结果", craftStatus);
+                lastResultSuccess = KurumiAutoCraftBridge.lastSucceeded();
+                finishPendingAction(lastResultSuccess, craftStatus);
+            } else if (pendingActionVariable != null) {
                 assignActionResult(pendingActionVariable, true, false,
                         "异步操作已停止，最终效果需要重新查询确认");
                 pendingActionVariable = null;
             }
-            KurumiWebMonitor.log("异步操作已结束；结果可能仍需服务器确认");
+            KurumiWebMonitor.log("异步操作已结束；结果已记录，必要时由 AI 根据结果继续决策");
             return;
         }
         if (awaitingBed) {
@@ -469,8 +533,11 @@ public final class KurumiPseudoExecutor {
             boolean assigned = pendingActionVariable != null;
             finishPendingAction(lastResultSuccess, KurumiChestSearch.status());
             if (!lastResultSuccess && !assigned) {
-                say("箱子搜索或按记忆取物失败，请查看 Web 日志");
-                cancel();
+                // The structured result is handed back to the model so it can explain
+                // partial collection, missing quantity, or skipped chests naturally.
+                finishRun(true, "箱子任务已结束，结果已交还 AI");
+                running = false;
+                frames.clear();
             }
             return;
         }
@@ -495,7 +562,7 @@ public final class KurumiPseudoExecutor {
             KurumiWebMonitor.log("动作结束，验证结果：" + lastResultSuccess);
             observe("异步动作完成", String.valueOf(lastResultSuccess));
             boolean assigned = pendingActionVariable != null;
-            finishPendingAction(lastResultSuccess, "动作完成验证：" + lastResultSuccess);
+            finishPendingAction(lastResultSuccess, KurumiPlanExecutor.lastMessage().isBlank() ? "动作完成验证：" + lastResultSuccess : KurumiPlanExecutor.lastMessage());
             if (!lastResultSuccess && !assignedResult && !assigned) {
                 say("脚本动作失败，已停止");
                 cancel();
@@ -756,7 +823,17 @@ public final class KurumiPseudoExecutor {
                     }
                     if (++actions > MAX_ACTIONS) throw new IllegalArgumentException("动作次数达到上限");
                     BaritoneBridge.Result outcome;
-                    if ("auto_swim_on".equals(name) || "auto_swim_off".equals(name)) {
+                    if ("craft".equals(name)) {
+                        requireArgumentCount(name, args, 2);
+                        String itemId = KurumiExpressions.text(args.get(0));
+                        int quantity = KurumiExpressions.integer(args.get(1));
+                        outcome = KurumiAutoCraftBridge.craft(itemId, quantity);
+                        if (outcome.success() && KurumiAutoCraftBridge.busy()) {
+                            awaitingExternal = true;
+                            awaitingCraft = true;
+                            externalStarted = System.currentTimeMillis();
+                        }
+                    } else if ("auto_swim_on".equals(name) || "auto_swim_off".equals(name)) {
                         requireArgumentCount(name, args, 0);
                         outcome = KurumiWaterSurvivalBridge.setEnabled("auto_swim_on".equals(name));
                     } else if ("auto_swim_status".equals(name)) {
@@ -784,36 +861,10 @@ public final class KurumiPseudoExecutor {
                         int z=KurumiExpressions.integer(args.get(2));
                         if (y < -64 || y > 320 || Math.abs((long)x)>30000000 || Math.abs((long)z)>30000000)
                             throw new IllegalArgumentException("坐标超出世界范围");
-                        var destination = new net.minecraft.core.BlockPos(x,y,z);
-                        outcome = null;
-                        // If the coordinate is an occupied block, walk beside it instead of into it.
-                        if (mc.level != null && mc.level.hasChunkAt(destination)
-                                && !mc.level.getBlockState(destination)
-                                        .getCollisionShape(mc.level,destination).isEmpty()) {
-                            net.minecraft.core.BlockPos nearest=null;
-                            double best=Double.POSITIVE_INFINITY;
-                            for (var direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                                var pos=destination.relative(direction);
-                                if (!mc.level.hasChunkAt(pos) || !mc.level.hasChunkAt(pos.above())
-                                        || !mc.level.hasChunkAt(pos.below())) continue;
-                                if (!mc.level.getBlockState(pos).getCollisionShape(mc.level,pos).isEmpty()
-                                        || !mc.level.getBlockState(pos.above()).getCollisionShape(mc.level,pos.above()).isEmpty()
-                                        || mc.level.getBlockState(pos.below()).getCollisionShape(mc.level,pos.below()).isEmpty())
-                                    continue;
-                                double distance=pos.distSqr(mc.player.blockPosition());
-                                if (distance<best) {best=distance;nearest=pos;}
-                            }
-                            if (nearest == null) {
-                                outcome = new BaritoneBridge.Result(false, "目标周围没有可站立位置");
-                            } else destination=nearest;
-                        }
-                        if (outcome == null) {
-                        var step=new KurumiTaskPlanner.Step("GOTO","",1,destination.getX(),
-                                destination.getY(),destination.getZ(),"");
+                        var step=new KurumiTaskPlanner.Step("GOTO","",1,x,y,z,"");
                         var plan=new KurumiTaskPlanner.Plan(List.of(step),1,1,1,List.of());
                         outcome=KurumiPlanExecutor.start(plan);
                         if (outcome.success()) awaitingAction=true;
-                        }
                     } else if ("look".equals(name)) {
                         if (args.size()!=2) throw new IllegalArgumentException("look 需要 yaw 和 pitch 两个角度");
                         outcome=KurumiLookBridge.look(args.get(0).getAsDouble(),args.get(1).getAsDouble());
@@ -855,6 +906,52 @@ public final class KurumiPseudoExecutor {
                                     : KurumiEquipBridge.mainHand(id);
                             if (outcome.success() && "use_item".equals(name)) awaitingItemUse = true;
                         }
+                    } else if ("scan_villagers".equals(name)) {
+                        requireArgumentCount(name, args, 0);
+                        outcome = KurumiVillagerTradeBridge.scanNearby();
+                        if (outcome.success()) {
+                            lastResultSuccess = true;
+                            observe("附近村民身份列表", outcome.message());
+                        }
+                    } else if ("villager_trade".equals(name)) {
+                        if (args.size() > 1)
+                            throw new IllegalArgumentException("villager_trade 最多接受一个职业参数；不填则选择最近村民");
+                        String profession = args.isEmpty() ? "" : KurumiExpressions.text(args.get(0));
+                        outcome = KurumiVillagerTradeBridge.start(profession);
+                        if (outcome.success() && KurumiVillagerTradeBridge.busy()) {
+                            awaitingVillagerTrade = true;
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        } else if (outcome.success()) {
+                            lastResultSuccess = KurumiVillagerTradeBridge.lastSucceeded();
+                            observe("村民交易列表（只读）", KurumiVillagerTradeBridge.lastReport());
+                        }
+                    } else if ("trade_for".equals(name)) {
+                        if (args.isEmpty() || args.size() > 2)
+                            throw new IllegalArgumentException("trade_for 需要目标物品名称或ID，可选第二个参数为目标数量");
+                        String itemQuery = KurumiExpressions.text(args.get(0));
+                        int quantity = args.size() == 2 ? KurumiExpressions.integer(args.get(1)) : 1;
+                        outcome = KurumiVillagerTradeBridge.tradeFor(itemQuery, quantity);
+                        if (outcome.success() && KurumiVillagerTradeBridge.busy()) {
+                            awaitingVillagerTrade = true;
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        } else if (outcome.success()) {
+                            lastResultSuccess = KurumiVillagerTradeBridge.lastSucceeded();
+                            observe("自动村民交易结果", KurumiVillagerTradeBridge.lastReport());
+                        }
+                    } else if ("sell_all".equals(name)) {
+                        requireArgumentCount(name, args, 1);
+                        String itemQuery = KurumiExpressions.text(args.get(0));
+                        outcome = KurumiVillagerTradeBridge.sellAll(itemQuery);
+                        if (outcome.success() && KurumiVillagerTradeBridge.busy()) {
+                            awaitingVillagerTrade = true;
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        } else if (outcome.success()) {
+                            lastResultSuccess = KurumiVillagerTradeBridge.lastSucceeded();
+                            observe("村民自动出售结果", KurumiVillagerTradeBridge.lastReport());
+                        }
                     } else if ("put_item".equals(name) || "take_item".equals(name)) {
                         if ("put_item".equals(name)) {
                             if (args.size() != 2 && args.size() != 3)
@@ -872,6 +969,68 @@ public final class KurumiPseudoExecutor {
                                             KurumiExpressions.text(args.get(0)),
                                             KurumiExpressions.integer(args.get(1)));
                         }
+                    } else if ("repair_nearby".equals(name) || "repair_craters".equals(name)
+                            || "repair_structures".equals(name)) {
+                        if (args.size() > 1) throw new IllegalArgumentException(name + " 只接受可选半径");
+                        Integer radius = args.isEmpty() ? null : KurumiExpressions.integer(args.get(0));
+                        outcome = "repair_nearby".equals(name) ? KurumiRepairBridge.repairNearby(radius)
+                                : "repair_craters".equals(name) ? KurumiRepairBridge.repairCraters(radius)
+                                : KurumiRepairBridge.repairStructures(radius);
+                        if (outcome.success() && KurumiRepairBridge.busy()) {
+                            awaitingRepair = true;
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        } else if (outcome.success()) {
+                            lastResultSuccess = KurumiRepairBridge.lastSucceeded();
+                            observe("附近环境修复结果", KurumiRepairBridge.status());
+                        }
+                    } else if ("store_by_category".equals(name)) {
+                        if (args.size() < 1 || args.size() > 2)
+                            throw new IllegalArgumentException("store_by_category 需要物品ID和可选数量");
+                        String itemId = KurumiExpressions.text(args.get(0));
+                        Integer quantity = args.size() == 2 ? KurumiExpressions.integer(args.get(1)) : null;
+                        outcome = KurumiCategoryStorageBridge.storeByCategory(itemId, quantity);
+                        if (outcome.success() && KurumiCategoryStorageBridge.busy()) {
+                            awaitingCategoryStorage = true;
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        } else if (outcome.success()) {
+                            lastResultSuccess = KurumiCategoryStorageBridge.lastSucceeded();
+                            observe("分类存放结果", KurumiCategoryStorageBridge.status());
+                        }
+                    } else if ("sort_inventory".equals(name)) {
+                        requireArgumentCount(name, args, 0);
+                        outcome = KurumiCategoryStorageBridge.sortInventory();
+                        if (outcome.success() && KurumiCategoryStorageBridge.busy()) {
+                            awaitingCategoryStorage = true;
+                            awaitingExternal = true;
+                            externalStarted = System.currentTimeMillis();
+                        } else if (outcome.success()) {
+                            lastResultSuccess = KurumiCategoryStorageBridge.lastSucceeded();
+                            observe("背包分类整理结果", KurumiCategoryStorageBridge.status());
+                        }
+                    } else if ("take_from_nearby_chests".equals(name)) {
+                        if (args.size() == 2) {
+                            var player = Minecraft.getInstance().player;
+                            if (player == null) {
+                                outcome = new BaritoneBridge.Result(false, "尚未进入游戏");
+                            } else {
+                                var center = player.blockPosition();
+                                outcome = KurumiChestSearch.takeNearby(center.getX(), center.getY(), center.getZ(),
+                                        KurumiExpressions.text(args.get(0)),
+                                        KurumiExpressions.integer(args.get(1)));
+                            }
+                        } else if (args.size() == 5) {
+                            outcome = KurumiChestSearch.takeNearby(
+                                    KurumiExpressions.integer(args.get(0)),
+                                    KurumiExpressions.integer(args.get(1)),
+                                    KurumiExpressions.integer(args.get(2)),
+                                    KurumiExpressions.text(args.get(3)),
+                                    KurumiExpressions.integer(args.get(4)));
+                        } else {
+                            throw new IllegalArgumentException("take_from_nearby_chests 支持物品ID与数量，或坐标加物品ID与数量");
+                        }
+                        if (outcome.success()) awaitingChestSearch = true;
                     } else if (KurumiTaskPlanner.assignableAction(name)
                             && !java.util.Set.of("search_chests", "take_from_memory",
                                     "break_block", "place_block").contains(name)) {
@@ -968,9 +1127,10 @@ public final class KurumiPseudoExecutor {
                                 menuStarted = System.currentTimeMillis();
                             }
                             if (KurumiLongTaskBridge.busy() || KurumiAutoCraftBridge.busy()
-                                    || KurumiTakeAllBridge.busy() || KurumiChestBridge.busy()
+                                    || KurumiTakeAllBridge.busy() || KurumiVillagerTradeBridge.busy() || KurumiChestBridge.busy()
                                     || KurumiPickupBridge.busy()) {
                                 awaitingExternal = true;
+                                awaitingPickup = KurumiPickupBridge.busy();
                                 externalStarted = System.currentTimeMillis();
                             }
                         }
@@ -1138,6 +1298,7 @@ public final class KurumiPseudoExecutor {
                             || KurumiTakeAllBridge.busy()
                             || KurumiChestBridge.busy() || KurumiPickupBridge.busy())) {
                         awaitingExternal = true;
+                        awaitingPickup = KurumiPickupBridge.busy();
                         externalStarted = System.currentTimeMillis();
                     }
                     return;
