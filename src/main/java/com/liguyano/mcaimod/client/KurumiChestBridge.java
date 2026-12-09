@@ -107,7 +107,8 @@ public final class KurumiChestBridge {
             KurumiWebMonitor.log("当前打开的箱子与指定目标无法匹配，已自动关闭旧容器并准备重开目标箱子");
             if (mc.player.containerMenu != mc.player.inventoryMenu)
                 return new BaritoneBridge.Result(false, "旧容器尚未关闭，稍后重试开箱");
-        } else if (KurumiContainerSupport.isStorageMenu(mc, mc.player.containerMenu) menu
+        } else if (KurumiContainerSupport.isStorageMenu(mc, mc.player.containerMenu)
+                && mc.player.containerMenu instanceof AbstractContainerMenu menu
                 && lastOpenedContainerId == -1 && lastOpenedChest != null) {
             lastOpenedContainerId = menu.containerId;
         }
@@ -211,7 +212,8 @@ public final class KurumiChestBridge {
 
     private static BaritoneBridge.Result transfer(String itemId, int quantity) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.gameMode == null || !(mc.player.containerMenu instanceof AbstractContainerMenu menu))
+        if (mc.player == null || mc.gameMode == null || !KurumiContainerSupport.isStorageMenu(mc, mc.player.containerMenu)
+                || !(mc.player.containerMenu instanceof AbstractContainerMenu menu))
             return new BaritoneBridge.Result(false, "箱子界面尚未打开");
         int chestSlots = KurumiContainerSupport.storageSlotCount(menu);
         if (itemId.startsWith(TAKE_ITEM_PREFIX) && !TAKE_ALL.equals(itemId)) {
