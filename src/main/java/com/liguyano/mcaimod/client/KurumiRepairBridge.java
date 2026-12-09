@@ -23,7 +23,7 @@ import java.util.Set;
 
 /**
  * Local repair assistant for small terrain craters and obvious one-block
- * structural holes. It never breaks blocks and never places scaffolding.
+ * structural holes in fitted cuboids. It never breaks blocks and never places scaffolding.
  */
 public final class KurumiRepairBridge {
     private enum Mode { BOTH, TERRAIN, STRUCTURES }
@@ -189,34 +189,157 @@ public final class KurumiRepairBridge {
         return null;
     }
 
+    // Fit axis-aligned cuboids to the integer voxel grid. A roof component
+    // supplies X/Z bounds; four perpendicular walls supply the height.
+    private record FaceFit(int area, int solid, String material, int votes) {
+        boolean credible() {
+            return material != null && solid * 100 >= area * 60 && votes * 100 >= solid * 65;
+        }
+        boolean strong() { return credible() && solid * 100 >= area * 80; }
+    }
+
+    private static boolean planeBlock(Minecraft mc, BlockPos p) {
+        if (!mc.level.hasChunkAt(p)) return false;
+        var state = mc.level.getBlockState(p);
+        String id = blockId(state);
+        if (!(isStructuralMaterial(id) || id.equals("minecraft:cobblestone")
+                || id.equals("minecraft:stone") || id.equals("minecraft:glass"))) return false;
+        // Only full cubes; directional blocks, fences, stairs and slabs are not reconstructed.
+        if (!state.getFluidState().isEmpty() || !state.getProperties().isEmpty()) return false;
+        for (Direction d : Direction.values())
+            if (!state.isFaceSturdy(mc.level, p, d)) return false;
+        return true;
+    }
+
+    private static List<BlockPos> face(int axis, int fixed, int u0, int u1, int v0, int v1) {
+        List<BlockPos> cells = new ArrayList<>();
+        for (int u = u0; u <= u1; u++) for (int v = v0; v <= v1; v++)
+            cells.add(axis == 0 ? new BlockPos(fixed, v, u)
+                    : axis == 1 ? new BlockPos(u, fixed, v) : new BlockPos(u, v, fixed));
+        return cells;
+    }
+
+    private static FaceFit fitFace(Minecraft mc, List<BlockPos> cells) {
+        Map<String, Integer> counts = new HashMap<>();
+        int solid = 0;
+        for (BlockPos p : cells) {
+            if (!mc.level.hasChunkAt(p)) return new FaceFit(cells.size(), 0, null, 0);
+            if (planeBlock(mc, p)) {
+                solid++;
+                counts.merge(itemIdForBlock(mc.level.getBlockState(p)), 1, Integer::sum);
+            }
+        }
+        var best = counts.entrySet().stream().max(Map.Entry.comparingByValue()).orElse(null);
+        return new FaceFit(cells.size(), solid, best == null ? null : best.getKey(),
+                best == null ? 0 : best.getValue());
+    }
+
+    private static boolean protectedOpening(Minecraft mc, BlockPos p) {
+        for (Direction d : Direction.values()) {
+            BlockPos n = p.relative(d);
+            if (!mc.level.hasChunkAt(n)) return true;
+            String id = blockId(mc.level.getBlockState(n));
+            if (id.contains("door") || id.contains("glass") || id.contains("window")
+                    || id.contains("fence") || id.contains("gate")) return true;
+        }
+        return false;
+    }
+
+    private static void addPlaneDamage(Minecraft mc, List<BlockPos> cells, FaceFit fit,
+            boolean roof, int bottom, List<RepairTarget> out, Set<BlockPos> seen) {
+        Set<BlockPos> air = new HashSet<>();
+        for (BlockPos p : cells)
+            if (mc.level.hasChunkAt(p) && mc.level.getBlockState(p).isAir()) air.add(p);
+        // Group missing voxels on this face. Preserve likely door/window openings.
+        while (!air.isEmpty()) {
+            BlockPos seed = air.iterator().next();
+            List<BlockPos> hole = new ArrayList<>();
+            hole.add(seed);
+            air.remove(seed);
+            boolean protectedHole = false;
+            int minX = seed.getX(), maxX = minX, minY = seed.getY(), maxY = minY;
+            int minZ = seed.getZ(), maxZ = minZ;
+            for (int i = 0; i < hole.size(); i++) {
+                BlockPos p = hole.get(i);
+                minX = Math.min(minX, p.getX()); maxX = Math.max(maxX, p.getX());
+                minY = Math.min(minY, p.getY()); maxY = Math.max(maxY, p.getY());
+                minZ = Math.min(minZ, p.getZ()); maxZ = Math.max(maxZ, p.getZ());
+                if (protectedOpening(mc, p) || (!roof && p.getY() == bottom)) protectedHole = true;
+                for (Direction d : Direction.values()) {
+                    BlockPos n = p.relative(d);
+                    if (air.remove(n)) hole.add(n);
+                }
+            }
+            int rectangle = (maxX-minX+1)*(maxY-minY+1)*(maxZ-minZ+1);
+            // Rectangular wall apertures up to 3x3 could be intentional windows.
+            if (protectedHole || (!roof && rectangle == hole.size()
+                    && maxY-minY < 3 && Math.max(maxX-minX, maxZ-minZ) < 3)) continue;
+            if (hole.size() > MAX_TARGETS) continue;
+            for (BlockPos p : hole)
+                if (seen.add(p)) out.add(new RepairTarget(p, fit.material(), "cuboid_plane_hole"));
+        }
+    }
+
     private static void detectStructuralHoles(Minecraft mc, BlockPos center, int radius,
             List<RepairTarget> out, Set<BlockPos> seen) {
-        int minY = Math.max(mc.level.getMinY(), center.getY() - 6);
-        int maxY = Math.min(mc.level.getMaxY() - 1, center.getY() + 6);
-        for (int x = center.getX() - radius; x <= center.getX() + radius; x++) {
-            for (int z = center.getZ() - radius; z <= center.getZ() + radius; z++) {
-                for (int y = minY; y <= maxY; y++) {
-                    BlockPos pos = new BlockPos(x, y, z);
-                    if (!mc.level.hasChunkAt(pos) || !mc.level.getBlockState(pos).isAir()) continue;
-                    Map<String, Integer> neighbors = new HashMap<>();
-                    int solidNeighbors = 0;
-                    for (Direction direction : Direction.values()) {
-                        BlockPos neighborPos = pos.relative(direction);
-                        if (!mc.level.hasChunkAt(neighborPos)) continue;
-                        var state = mc.level.getBlockState(neighborPos);
-                        if (state.isAir()) continue;
-                        String id = blockId(state);
-                        if (!isStructuralMaterial(id)) continue;
-                        solidNeighbors++;
-                        neighbors.merge(itemIdForBlock(state), 1, Integer::sum);
+        int x0 = center.getX()-radius, x1 = center.getX()+radius;
+        int z0 = center.getZ()-radius, z1 = center.getZ()+radius;
+        int y0 = Math.max(mc.level.getMinY(), center.getY()-6);
+        int y1 = Math.min(mc.level.getMaxY()-1, center.getY()+6);
+        for (int y = y0+3; y <= y1; y++) {
+            Set<BlockPos> unvisited = new HashSet<>();
+            for (int x=x0; x<=x1; x++) for (int z=z0; z<=z1; z++) {
+                BlockPos p = new BlockPos(x,y,z);
+                if (planeBlock(mc,p)) unvisited.add(p);
+            }
+            while (!unvisited.isEmpty()) {
+                BlockPos seed = unvisited.iterator().next();
+                List<BlockPos> component = new ArrayList<>();
+                component.add(seed); unvisited.remove(seed);
+                int a=seed.getX(), b=a, c=seed.getZ(), d=c;
+                for (int i=0; i<component.size(); i++) {
+                    BlockPos p=component.get(i);
+                    a=Math.min(a,p.getX()); b=Math.max(b,p.getX());
+                    c=Math.min(c,p.getZ()); d=Math.max(d,p.getZ());
+                    for (Direction dir : Direction.Plane.HORIZONTAL) {
+                        BlockPos n=p.relative(dir);
+                        if (unvisited.remove(n)) component.add(n);
                     }
-                    if (solidNeighbors < 4 || neighbors.isEmpty()) continue;
-                    var best = neighbors.entrySet().stream()
-                            .max(Map.Entry.comparingByValue()).orElse(null);
-                    if (best == null || best.getValue() < 3) continue;
-                    if (seen.add(pos.immutable()))
-                        out.add(new RepairTarget(pos.immutable(), best.getKey(), "structure_hole"));
                 }
+                // A clipped or tiny footprint is not sufficient evidence of a house.
+                if (b-a<3 || d-c<3 || a==x0 || b==x1 || c==z0 || d==z1) continue;
+                List<BlockPos> roof=face(1,y,a,b,c,d);
+                FaceFit rf=fitFace(mc,roof);
+                if (!rf.credible()) continue;
+                List<List<BlockPos>> bestWalls=null;
+                List<FaceFit> bestFits=null;
+                int bestBottom=0;
+                double bestScore=-1;
+                for (int bottom=Math.max(y0,y-7); bottom<=y-3; bottom++) {
+                    List<List<BlockPos>> walls=List.of(
+                            face(0,a,c,d,bottom,y-1), face(0,b,c,d,bottom,y-1),
+                            face(2,c,a,b,bottom,y-1), face(2,d,a,b,bottom,y-1));
+                    List<FaceFit> fits=walls.stream().map(w->fitFace(mc,w)).toList();
+                    if (fits.stream().anyMatch(f->!f.credible())
+                            || fits.stream().filter(FaceFit::strong).count()<3) continue;
+                    int interior=0, empty=0, foundation=0;
+                    for (int x=a+1;x<b;x++) for(int z=c+1;z<d;z++) {
+                        BlockPos floor=new BlockPos(x,bottom-1,z);
+                        if (mc.level.hasChunkAt(floor) && mc.level.getBlockState(floor)
+                                .isFaceSturdy(mc.level,floor,Direction.UP)) foundation++;
+                        for(int yy=bottom;yy<y;yy++) {
+                            BlockPos p=new BlockPos(x,yy,z);
+                            interior++;
+                            if(mc.level.hasChunkAt(p)&&mc.level.getBlockState(p).isAir()) empty++;
+                        }
+                    }
+                    if(empty*100<interior*70 || foundation*100<(b-a-1)*(d-c-1)*65) continue;
+                    double score=fits.stream().mapToDouble(f->(double)f.solid()/f.area()).sum();
+                    if(score>bestScore){bestScore=score;bestWalls=walls;bestFits=fits;bestBottom=bottom;}
+                }
+                if(bestWalls==null) continue;
+                addPlaneDamage(mc,roof,rf,true,bestBottom,out,seen);
+                for(int i=0;i<4;i++) addPlaneDamage(mc,bestWalls.get(i),bestFits.get(i),false,bestBottom,out,seen);
             }
         }
     }
