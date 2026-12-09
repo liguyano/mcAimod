@@ -505,7 +505,7 @@ public final class KurumiClientController {
 
     private static void onPlayerChat(ClientChatReceivedEvent.Player event) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (!enabled || minecraft.player == null || minecraft.getConnection() == null) return;
+        if (minecraft.player == null || minecraft.getConnection() == null) return;
         if (minecraft.player.getUUID().equals(event.getSender())) return;
         String message = event.getPlayerChatMessage().signedContent();
         // An explicit '=' prefix opts out of Kurumi handling, including owner auto-address.
@@ -513,8 +513,9 @@ public final class KurumiClientController {
         String senderNameForMemory = minecraft.getConnection().getPlayerInfo(event.getSender()) == null
                 ? "" : minecraft.getConnection().getPlayerInfo(event.getSender()).getProfile().name();
         boolean isOwner = "SekaiSaionji".equals(senderNameForMemory);
-        // The owner can set or clear the persistent safe location even while an agent task is busy.
+        // Safe-place configuration is a local owner setting and remains available when chat automation is off.
         if (isOwner && KurumiDefenseBridge.handleOwnerMessage(message)) return;
+        if (!enabled) return;
         // The owner can interrupt busy tasks and model requests, bypassing cooldown and gate.
         if (isOwner && ("停止".equals(message.strip()) || "stop".equalsIgnoreCase(message.strip()))) {
             BaritoneBridge.Result result = stopAll();
