@@ -191,7 +191,7 @@ public final class KurumiDefenseBridge {
         } else {
             mc.player.getInventory().setSelectedSlot(selectedSlot);
         }
-        ItemStack selected = mc.player.getInventory().getItem(previousHotbar);
+        ItemStack selected = mc.player.getMainHandItem();
         if (selected.isEmpty() || !(selected.getItem() instanceof BlockItem)) {
             restoreEquipment();
             return false;
@@ -325,6 +325,7 @@ public final class KurumiDefenseBridge {
 
     private static void failShelter(String reason) {
         KurumiWebMonitor.log("生存防御：掩体搭建中止：" + reason);
+        restoreEquipment();
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null) {
             var threat = KurumiSurvivalBridge.nearestHostile(KurumiSurvivalPolicy.FLEE_CLEAR_RADIUS);
