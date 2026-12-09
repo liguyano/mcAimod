@@ -61,6 +61,9 @@ public final class KurumiToolRegistry {
         add("chest_put_all()", "container", "放入全部背包物品");
         add("store_by_category(item_id[,quantity])", "container", "按物品类别存入附近同类箱子；同类不同物品可混放，数量省略表示该物品全部存入");
         add("sort_inventory()", "container", "自动整理背包全部物品，按类别分箱；同类不同物品可放同一个箱子");
+        add("repair_nearby([radius])", "world", "自动检测并修补附近浅坑和简单建筑缺块；默认半径8格，4到12格");
+        add("repair_craters([radius])", "world", "只检测并填补附近露天浅坑，使用背包现有地形材料");
+        add("repair_structures([radius])", "world", "只修补附近建筑墙壁、屋顶和地板的明显单方块缺口");
         add("take_all_items()", "container", "取出当前菜单可取的物品");
         add("put_item(item_id,count[,slot])", "craft", "将物品放到菜单指定槽位");
         add("take_item(item_id,count)", "craft", "取出菜单指定物品");
