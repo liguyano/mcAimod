@@ -562,7 +562,7 @@ public final class KurumiPseudoExecutor {
             KurumiWebMonitor.log("动作结束，验证结果：" + lastResultSuccess);
             observe("异步动作完成", String.valueOf(lastResultSuccess));
             boolean assigned = pendingActionVariable != null;
-            finishPendingAction(lastResultSuccess, "动作完成验证：" + lastResultSuccess);
+            finishPendingAction(lastResultSuccess, KurumiPlanExecutor.lastMessage().isBlank() ? "动作完成验证：" + lastResultSuccess : KurumiPlanExecutor.lastMessage());
             if (!lastResultSuccess && !assignedResult && !assigned) {
                 say("脚本动作失败，已停止");
                 cancel();
@@ -861,36 +861,10 @@ public final class KurumiPseudoExecutor {
                         int z=KurumiExpressions.integer(args.get(2));
                         if (y < -64 || y > 320 || Math.abs((long)x)>30000000 || Math.abs((long)z)>30000000)
                             throw new IllegalArgumentException("坐标超出世界范围");
-                        var destination = new net.minecraft.core.BlockPos(x,y,z);
-                        outcome = null;
-                        // If the coordinate is an occupied block, walk beside it instead of into it.
-                        if (mc.level != null && mc.level.hasChunkAt(destination)
-                                && !mc.level.getBlockState(destination)
-                                        .getCollisionShape(mc.level,destination).isEmpty()) {
-                            net.minecraft.core.BlockPos nearest=null;
-                            double best=Double.POSITIVE_INFINITY;
-                            for (var direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                                var pos=destination.relative(direction);
-                                if (!mc.level.hasChunkAt(pos) || !mc.level.hasChunkAt(pos.above())
-                                        || !mc.level.hasChunkAt(pos.below())) continue;
-                                if (!mc.level.getBlockState(pos).getCollisionShape(mc.level,pos).isEmpty()
-                                        || !mc.level.getBlockState(pos.above()).getCollisionShape(mc.level,pos.above()).isEmpty()
-                                        || mc.level.getBlockState(pos.below()).getCollisionShape(mc.level,pos.below()).isEmpty())
-                                    continue;
-                                double distance=pos.distSqr(mc.player.blockPosition());
-                                if (distance<best) {best=distance;nearest=pos;}
-                            }
-                            if (nearest == null) {
-                                outcome = new BaritoneBridge.Result(false, "目标周围没有可站立位置");
-                            } else destination=nearest;
-                        }
-                        if (outcome == null) {
-                        var step=new KurumiTaskPlanner.Step("GOTO","",1,destination.getX(),
-                                destination.getY(),destination.getZ(),"");
+                        var step=new KurumiTaskPlanner.Step("GOTO","",1,x,y,z,"");
                         var plan=new KurumiTaskPlanner.Plan(List.of(step),1,1,1,List.of());
                         outcome=KurumiPlanExecutor.start(plan);
                         if (outcome.success()) awaitingAction=true;
-                        }
                     } else if ("look".equals(name)) {
                         if (args.size()!=2) throw new IllegalArgumentException("look 需要 yaw 和 pitch 两个角度");
                         outcome=KurumiLookBridge.look(args.get(0).getAsDouble(),args.get(1).getAsDouble());
